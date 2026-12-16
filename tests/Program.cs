@@ -100,6 +100,14 @@ static class Program
             for (int f = 0; f < 6; f++) e.Render(80 + f / 30.0, keys);
             Check($"{e.Name}: one key press is visible", !before.SequenceEqual(keys));
         }
+        var storm = new Lightning();
+        storm.Render(0, keys);
+        for (int f = 1; f < 60; f++)
+        {
+            if (f % 4 == 0) storm.KeyPressed(Keys.IndexOf("G"));
+            storm.Render(f / 30.0, keys);
+        }
+        Check("fast typing leaves the sky between lightning bolts dark", keys.Count(c => c == storm.Colors[1]) > 30 && keys[Keys.IndexOf("G")].R > 120);
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();
@@ -252,6 +260,17 @@ static class Program
             && headings.SelectMany(h => h.Items).Cast<KeyEffect>().Select(e => e.Id).SequenceEqual(KeyEffect.CreateAll().Select(e => e.Id)));
         TypingLeavesTheEffectAlone(w, effects);
         Languages(w, effects, folder);
+        Favorites(w, effects, folder);
+
+        var brightness = (Slider)w.FindName("BrightnessSlider");
+        brightness.Value = 0;
+        var player = (Player)typeof(MainWindow).GetField("player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        Check("brightness goes down to 0%", brightness.Value == 0 && player.Brightness == 0 && ((TextBlock)w.FindName("BrightnessText")).Text == "0%");
+        Call(w, "SaveNow");
+        var reopened = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, ShowActivated = false, ShowInTaskbar = false };
+        Check("0% is kept after reopening", ((Slider)reopened.FindName("BrightnessSlider")).Value == 0);
+        reopened.Close();
+        brightness.Value = 100;
 
         Call(w, "ShowSettings");
         var panel = (FrameworkElement)w.FindName("SettingsPanel");
@@ -317,9 +336,70 @@ static class Program
         var again = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
         again.Show();
         var kept = ((ListBox)again.FindName("AnimationList")).SelectedItem as Animation;
+        Check("reopening keeps the favorites", ((ListBox)again.FindName("EffectList")).Items[0] is KeyEffect { Id: "snow", Favorite: true });
         Check("a fresh copy of the settings keeps the language", new Store(folder).LoadSettings().Language == "en");
         Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));
         again.Close();
+    }
+
+    static void Favorites(Window w, ListBox effects, string folder)
+    {
+        string Listed() => string.Join(",", effects.Items.Cast<KeyEffect>().Select(e => e.Id));
+        string[] Headings() => effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().Select(g => g.Name.ToString()!).ToArray();
+        void Star(string id)
+        {
+            var item = (KeyEffect)effects.Items.Cast<KeyEffect>().Single(e => e.Id == id);
+            effects.ScrollIntoView(item);
+            Pump(.1);
+            All<ToggleButton>(effects).Single(b => b.DataContext == item).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(.1);
+        }
+        var before = Listed();
+        var title = (ToggleButton)w.FindName("TitleStar");
+        var fire = effects.Items.Cast<KeyEffect>().Single(e => e.Id == "fire");
+        effects.SelectedItem = fire;
+        Pump(.1);
+
+        Star("water");
+        Check("a starred effect goes to the top, the playing one stays", Listed().StartsWith("water,christmas") && effects.SelectedItem == fire && Headings().Length == 3 && title.IsChecked == false);
+        Check("the Favorites heading is shown first", Texts(effects).First(t => t.Length > 1) == "Favorites" && Texts(effects).Count(t => t == "Water") == 1);
+        title.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("the star by the title does the same, after the earlier favorite", Listed().StartsWith("water,fire,christmas") && title.IsChecked == true && effects.SelectedItem == fire);
+        ScrollTop(effects);
+        Shot(w, "favorites");
+        Language(w, "Romanian");
+        Check("the heading follows the language", Texts(effects).Contains("Favorite") && !Texts(effects).Contains("Favorites"));
+        Language(w, "English");
+        Call(w, "SaveNow");
+        Check("favorites are saved in order", new Store(folder).LoadSettings().Favorites.SequenceEqual(new[] { "water", "fire" }));
+
+        effects.ScrollIntoView(effects.Items.Cast<KeyEffect>().Last());
+        Pump(.1);
+        var scroll = All<ScrollViewer>(effects).First();
+        double at = scroll.VerticalOffset;
+        Star("speedometer");
+        Check($"starring far down does not jump the list ({at:0} -> {scroll.VerticalOffset:0})", at > 50 && Math.Abs(scroll.VerticalOffset - at) < 60);
+        foreach (var id in new[] { "water", "fire", "speedometer" }) Star(id);
+        Check("without favorites the list is as before", Listed() == before && Headings().Length == 2);
+        Star("snow"); // kept for the reopening check
+        Call(w, "SaveNow");
+    }
+
+    static void ScrollTop(ListBox list)
+    {
+        All<ScrollViewer>(list).First().ScrollToTop();
+        Pump(.1);
+    }
+
+    static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t) yield return t;
+            foreach (var inner in All<T>(child)) yield return inner;
+        }
     }
 
     static void Language(Window w, string which)

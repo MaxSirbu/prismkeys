@@ -17,6 +17,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 - **26 effects.** 16 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 10 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
+- **Favorites.** Click the star next to an effect to keep it at the top of the list.
 - **Your own animations.** Draw them frame by frame on a picture of the keyboard. Each one is a small `.json` file you can share.
 - **Runs in the tray**, and can start with Windows.
 - **English and Romanian.**

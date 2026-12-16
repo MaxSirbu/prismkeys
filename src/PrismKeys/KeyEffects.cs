@@ -192,25 +192,19 @@ public sealed class Lightning : ReactiveEffect
 
     readonly Random random = new();
     readonly double[] bolt = new double[Keys.Count];
-    double flash;
 
     public override string Id => "lightning";
     public override string Name => Lang.T("Lightning", "Fulger");
-    public override string About => Lang.T("A bolt of lightning strikes every key you press, and the whole sky flashes.",
-        "Un fulger lovește fiecare tastă apăsată, iar tot cerul se luminează.") + Privacy;
+    public override string About => Lang.T("A bolt of lightning strikes every key you press, out of a dark sky.",
+        "Un fulger lovește fiecare tastă apăsată, pe un cer întunecat.") + Privacy;
     public override (string, Rgb)[] ColorSlots => new[]
-        { (Lang.T("Lightning", "Fulger"), new Rgb(190, 215, 255)), (Lang.T("Sky", "Cer"), new Rgb(5, 0, 30)) };
+        { (Lang.T("Lightning", "Fulger"), new Rgb(190, 215, 255)), (Lang.T("Sky", "Cer"), new Rgb(1, 0, 8)) };
 
-    protected override void Clear()
-    {
-        Array.Clear(bolt);
-        flash = 0;
-    }
+    protected override void Clear() => Array.Clear(bolt);
 
     /// <summary>Walks back from the key to the farther edge, one row at a time, wandering sideways.</summary>
     protected override void Pressed(int key, double time)
     {
-        flash = 1;
         bolt[key] = 1;
         int row = Array.FindIndex(Rows, r => r.Contains(key)), step = row < Rows.Length / 2 ? 1 : -1;
         double x = Keys.All[key].CenterX;
@@ -229,10 +223,9 @@ public sealed class Lightning : ReactiveEffect
         for (int i = 0; i < keys.Length; i++)
         {
             double flicker = .75 + .25 * Noise.Hash(i, (int)(time * 25));
-            keys[i] = Rgb.Lerp(Colors[1], Colors[0], Math.Max(Math.Min(1, bolt[i] * 1.7) * flicker, flash * .2));
-            bolt[i] *= Math.Exp(-dt * 3.2);
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], Math.Min(1, bolt[i] * 2) * flicker);
+            bolt[i] *= Math.Exp(-dt * 4);
         }
-        flash *= Math.Exp(-dt * 7);
     }
 }
 

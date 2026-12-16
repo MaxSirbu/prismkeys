@@ -88,6 +88,7 @@ public sealed class Settings
     public bool CloseToTray { get; set; } = true;
     public bool StartInTray { get; set; } = true;
     public bool TrayExplained { get; set; }
+    public List<string> Favorites { get; set; } = new(); // effect ids, in the order they are listed
     public Dictionary<string, EffectSettings> Effects { get; set; } = new();
     public sealed record EffectSettings(double Speed, string[] Colors);
 }

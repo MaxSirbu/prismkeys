@@ -36,7 +36,7 @@
         </DockPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="12,16,12,0">
           <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="BrightnessText" Style="{StaticResource Small}" /><TextBlock Text="{local:Tr 'Keyboard brightness', 'Luminozitate pe tastatură'}" Style="{StaticResource Small}" /></DockPanel>
-          <Slider x:Name="BrightnessSlider" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10" ValueChanged="BrightnessChanged" AutomationProperties.Name="{local:Tr 'Keyboard brightness', 'Luminozitate pe tastatură'}" />
+          <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" SmallChange="5" LargeChange="10" ValueChanged="BrightnessChanged" AutomationProperties.Name="{local:Tr 'Keyboard brightness', 'Luminozitate pe tastatură'}" />
         </StackPanel>
         <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="3*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
@@ -47,12 +47,15 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" /><RowDefinition Height="4*" /><RowDefinition Height="Auto" /><RowDefinition Height="*" MinHeight="110" />
           </Grid.RowDefinitions>
-          <ListBox Grid.Row="1" x:Name="EffectList" DisplayMemberPath="Name" IsSynchronizedWithCurrentItem="False" SelectionChanged="EffectPicked" AutomationProperties.Name="{local:Tr 'Effects', 'Efecte'}">
+          <ListBox Grid.Row="1" x:Name="EffectList" IsSynchronizedWithCurrentItem="False" SelectionChanged="EffectPicked" AutomationProperties.Name="{local:Tr 'Effects', 'Efecte'}">
             <ListBox.GroupStyle><GroupStyle>
               <GroupStyle.HeaderTemplate><DataTemplate>
                 <TextBlock Margin="12,0,0,6"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
                   <Setter Property="Text" Value="{local:Tr 'Effects', 'Efecte'}" />
-                  <Style.Triggers><DataTrigger Binding="{Binding Name}" Value="True"><Setter Property="Text" Value="{local:Tr 'React to your keys', 'Reacționează la taste'}" /></DataTrigger></Style.Triggers>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Name}" Value="{x:Static local:EffectGroup.Favorites}"><Setter Property="Text" Value="{local:Tr 'Favorites', 'Favorite'}" /></DataTrigger>
+                    <DataTrigger Binding="{Binding Name}" Value="{x:Static local:EffectGroup.ReactToKeys}"><Setter Property="Text" Value="{local:Tr 'React to your keys', 'Reacționează la taste'}" /></DataTrigger>
+                  </Style.Triggers>
                 </Style></TextBlock.Style></TextBlock>
               </DataTemplate></GroupStyle.HeaderTemplate>
               <GroupStyle.ContainerStyle><Style TargetType="GroupItem">
@@ -60,6 +63,18 @@
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GroupItem"><StackPanel><ContentPresenter /><ItemsPresenter /></StackPanel></ControlTemplate></Setter.Value></Setter>
               </Style></GroupStyle.ContainerStyle>
             </GroupStyle></ListBox.GroupStyle>
+            <ListBox.ItemTemplate><DataTemplate>
+              <DockPanel>
+                <ToggleButton x:Name="Star" DockPanel.Dock="Right" Style="{StaticResource Star}" IsChecked="{Binding Favorite, Mode=OneWay}" Click="StarClicked"
+                              IsTabStop="False" Margin="4,-4,-4,-4" Visibility="Hidden" />
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Favorite}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
+              </DataTemplate.Triggers>
+            </DataTemplate></ListBox.ItemTemplate>
           </ListBox>
           <TextBlock Grid.Row="2" Text="{local:Tr 'My animations', 'Animațiile mele'}" Style="{StaticResource Section}" Margin="12,16,0,6" />
           <TextBlock Grid.Row="3" x:Name="NoAnimations" Margin="12,4,8,0" Style="{StaticResource Small}" TextWrapping="Wrap"
@@ -83,7 +98,10 @@
           </StackPanel>
         </StackPanel>
         <StackPanel Margin="0,0,24,0">
-          <TextBlock x:Name="EffectTitle" FontSize="22" FontWeight="SemiBold" />
+          <StackPanel x:Name="EffectHeader" Orientation="Horizontal">
+            <TextBlock x:Name="EffectTitle" FontSize="22" FontWeight="SemiBold" />
+            <ToggleButton x:Name="TitleStar" Style="{StaticResource Star}" FontSize="18" Click="StarClicked" Margin="8,2,0,0" />
+          </StackPanel>
           <StackPanel x:Name="NameRow" Orientation="Horizontal">
             <TextBox x:Name="NameBox" Width="250" FontSize="16" FontWeight="SemiBold" MaxLength="60" LostFocus="NameChanged" KeyDown="NameKeyDown" AutomationProperties.Name="{local:Tr 'Animation name', 'Numele animației'}" />
             <Button Content="{local:Tr 'Show file', 'Arată fișierul'}" Click="ShowFile" Margin="8,0,0,0" />

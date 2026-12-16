@@ -10,6 +10,8 @@ public interface ILightSource
 /// <summary>Sources that respond to key presses. The player only watches the keys while one of these is active.</summary>
 public interface IKeyReactive { void KeyPressed(int key); }
 
+public enum EffectGroup { Favorites, PlayByThemselves, ReactToKeys }
+
 public abstract class KeyEffect : ILightSource
 {
     public abstract string Id { get; }
@@ -17,8 +19,11 @@ public abstract class KeyEffect : ILightSource
     public abstract string About { get; }
     public virtual (string Label, Rgb Default)[] ColorSlots => Array.Empty<(string, Rgb)>();
 
-    /// <summary>The window lists these under their own heading.</summary>
-    public bool ReactsToKeys => this is IKeyReactive;
+    public bool Favorite { get; set; }
+
+    /// <summary>The heading it is listed under, in this order.</summary>
+    public EffectGroup Group => Favorite ? EffectGroup.Favorites : this is IKeyReactive ? EffectGroup.ReactToKeys : EffectGroup.PlayByThemselves;
+    public override string ToString() => Name; // what screen readers say
 
     public double Speed = 1;
     public Rgb[] Colors;

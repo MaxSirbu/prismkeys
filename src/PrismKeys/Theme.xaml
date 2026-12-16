@@ -1,4 +1,4 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:PrismKeys">
   <!-- Graphite like the F75's case; the yellow is its accent keycaps. Everything else stays neutral so the lights carry the colour. -->
   <SolidColorBrush x:Key="Back" Color="#17181B" />
   <SolidColorBrush x:Key="Panel" Color="#1F2124" />
@@ -54,6 +54,24 @@
       <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="5" BorderThickness="1" BorderBrush="#55FFFFFF" />
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="White" /></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- Favorite or not: an outlined star that fills -->
+  <Style x:Key="Star" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{StaticResource Muted}" /><Setter Property="FontSize" Value="14" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="Cursor" Value="Hand" />
+    <Setter Property="ToolTip" Value="{local:Tr 'Add to favorites', 'Adaugă la favorite'}" />
+    <Setter Property="AutomationProperties.Name" Value="{local:Tr 'Favorite', 'Favorit'}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Border Background="Transparent" Padding="4"><TextBlock x:Name="Glyph" FontFamily="Segoe MDL2 Assets" Text="&#xE734;" /></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Text}" /></Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Glyph" Property="Text" Value="&#xE735;" /><Setter Property="Foreground" Value="{StaticResource Accent}" />
+          <Setter Property="ToolTip" Value="{local:Tr 'Remove from favorites', 'Scoate de la favorite'}" />
+        </Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>

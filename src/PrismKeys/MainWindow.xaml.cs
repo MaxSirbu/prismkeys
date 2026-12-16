@@ -59,8 +59,10 @@ public partial class MainWindow : Window
                 if (Rgb.TryParse(saved.Colors![i], out var c)) e.Colors[i] = c;
         }
 
-        var listed = new System.Windows.Data.ListCollectionView(effects);
-        listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.ReactsToKeys)));
+        settings.Favorites ??= new();
+        foreach (var e in effects) e.Favorite = settings.Favorites.Contains(e.Id);
+        var listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create((a, b) => ListPlace(a).CompareTo(ListPlace(b))) };
+        listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.Group)));
         EffectList.ItemsSource = listed;
         AnimationList.ItemsSource = animations;
         foreach (var hex in PaletteColors)
@@ -73,7 +75,7 @@ public partial class MainWindow : Window
         SetPaint(Rgb.TryParse(settings.Color, out var last) ? last : Rgb.Parse(PaletteColors[0]));
 
         player = new Player(effects[0]);
-        BrightnessSlider.Value = Math.Clamp(settings.Brightness, .1, 1) * 100;
+        BrightnessSlider.Value = Math.Clamp(settings.Brightness, 0, 1) * 100;
         ShowBrightness();
         loading = false;
 
@@ -133,7 +135,7 @@ public partial class MainWindow : Window
     {
         bool own = animation != null;
         loading = true;
-        EffectTitle.Visibility = EffectPanel.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
+        EffectHeader.Visibility = EffectPanel.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
         NameRow.Visibility = EditorPanel.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         Board.Paintable = own;
         if (own)
@@ -148,6 +150,7 @@ public partial class MainWindow : Window
         else
         {
             EffectTitle.Text = effect!.Name;
+            TitleStar.IsChecked = effect.Favorite;
             About.Text = effect.About;
             SpeedSlider.Value = effect.Speed;
             ShowSpeed();
@@ -155,6 +158,21 @@ public partial class MainWindow : Window
         }
         loading = false;
         settings.Selected = own ? AnimationKey(animation!) : effect!.Id;
+        QueueSave();
+    }
+
+    // ---- favorites
+
+    (EffectGroup, int) ListPlace(KeyEffect e) => (e.Group, e.Favorite ? settings.Favorites.IndexOf(e.Id) : Array.IndexOf(effects, e));
+
+    void StarClicked(object s, RoutedEventArgs e)
+    {
+        if ((s == TitleStar ? effect : (s as FrameworkElement)?.DataContext as KeyEffect) is not { } starred) return;
+        starred.Favorite = !starred.Favorite;
+        settings.Favorites.Remove(starred.Id);
+        if (starred.Favorite) settings.Favorites.Add(starred.Id);
+        ((System.Windows.Data.ListCollectionView)EffectList.ItemsSource).Refresh(); // Items.Refresh() would redraw without sorting again
+        if (effect != null) TitleStar.IsChecked = effect.Favorite;
         QueueSave();
     }
 
