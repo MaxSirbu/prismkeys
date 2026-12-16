@@ -1,0 +1,744 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace PrismKeys;
+
+public partial class MainWindow : Window
+{
+    static readonly string[] PaletteColors =
+        { "#FF0000", "#FF5A00", "#FFC800", "#78FF00", "#00FF00", "#00FFB4", "#00C8FF", "#0032FF", "#7800FF", "#FF00C8", "#FFFFFF" };
+
+    readonly Store store;
+    readonly Settings settings;
+    readonly Player player;
+    readonly KeyEffect[] effects = KeyEffect.CreateAll();
+    readonly ObservableCollection<Animation> animations;
+    readonly Rgb[] shown = new Rgb[Keys.Count];
+    readonly DispatcherTimer screenTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+    readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    readonly Stack<(Rgb[][] Frames, int Selected)> undo = new();
+
+    KeyEffect? effect;         // exactly one of effect / animation is set
+    Animation? animation;
+    Animation? dirty;       // changed since the last save
+    Rgb paint;
+    bool loading = true, playing;
+    string? notice;
+    DateTime noticeUntil;
+    Tray? tray;
+    Mutex? liveLock;        // held while sending, so two programs never drive the keyboard at once
+    DateTime settingsClosed;
+    bool finished;
+
+    /// <summary>The user is done with the app, as opposed to just closing the window to the tray.</summary>
+    public event Action? Exited;
+
+    public MainWindow(Store store)
+    {
+        this.store = store;
+        settings = store.LoadSettings();
+        Lang.Current.Romanian = settings.Language == "ro";
+        InitializeComponent();
+        animations = new(store.LoadAll(out var unreadable));
+        if (unreadable.Count > 0) Notify(Lang.T("Could not read: ", "Fișier necitit: ") + string.Join(", ", unreadable));
+
+        foreach (var e in effects)
+        {
+            if (!settings.Effects.TryGetValue(e.Id, out var saved) || saved == null) continue;
+            e.Speed = Math.Clamp(saved.Speed, SpeedSlider.Minimum, SpeedSlider.Maximum);
+            for (int i = 0; i < Math.Min(e.Colors.Length, saved.Colors?.Length ?? 0); i++)
+                if (Rgb.TryParse(saved.Colors![i], out var c)) e.Colors[i] = c;
+        }
+
+        var listed = new System.Windows.Data.ListCollectionView(effects);
+        listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.ReactsToKeys)));
+        EffectList.ItemsSource = listed;
+        AnimationList.ItemsSource = animations;
+        foreach (var hex in PaletteColors)
+        {
+            var c = Rgb.Parse(hex);
+            var b = Swatch(c, hex);
+            b.Click += (_, _) => SetPaint(c);
+            Palette.Children.Add(b);
+        }
+        SetPaint(Rgb.TryParse(settings.Color, out var last) ? last : Rgb.Parse(PaletteColors[0]));
+
+        player = new Player(effects[0]);
+        BrightnessSlider.Value = Math.Clamp(settings.Brightness, .1, 1) * 100;
+        ShowBrightness();
+        loading = false;
+
+        if (animations.FirstOrDefault(a => AnimationKey(a) == settings.Selected) is { } mine) AnimationList.SelectedItem = mine;
+        else EffectList.SelectedItem = effects.FirstOrDefault(e => e.Id == settings.Selected) ?? effects[0];
+
+        Board.StrokeStarted += () => { if (animation != null) PushUndo(); };
+        Board.KeyTouched += KeyTouched;
+        screenTimer.Tick += (_, _) => UpdateScreen();
+        statusTimer.Tick += (_, _) => UpdateStatus();
+        saveTimer.Tick += (_, _) => SaveNow();
+        Loaded += (_, _) => { if (EffectList.SelectedItem != null) EffectList.ScrollIntoView(EffectList.SelectedItem); };
+        player.Start();
+        ShowPreview(true);
+        statusTimer.Start();
+        UpdateStatus();
+        ShowEmptyHint();
+    }
+
+    static string AnimationKey(Animation a) => "file:" + Path.GetFileName(a.Path);
+
+    Button Swatch(Rgb c, string name)
+    {
+        var b = new Button { Style = (Style)FindResource("Swatch"), Background = KeyboardView.Solid(c) };
+        AutomationProperties.SetName(b, name);
+        return b;
+    }
+
+    // ---- choosing what plays
+
+    void EffectPicked(object s, SelectionChangedEventArgs e)
+    {
+        if (EffectList.SelectedItem is not KeyEffect picked) return;
+        AnimationList.SelectedItem = null;
+        SaveNow();
+        (effect, animation) = (picked, null);
+        player.Play(picked, picked.Speed);
+        ShowPanels();
+    }
+
+    void AnimationPicked(object s, SelectionChangedEventArgs e)
+    {
+        if (AnimationList.SelectedItem is not Animation picked) return;
+        EffectList.SelectedItem = null;
+        SaveNow();
+        (effect, animation) = (null, picked);
+        undo.Clear();
+        playing = false;
+        picked.HeldFrame = 0;
+        player.Play(picked, 1);
+        ShowPanels();
+        RebuildTimeline(0);
+        SetPlaying(picked.FrameCount > 1);
+    }
+
+    void ShowPanels()
+    {
+        bool own = animation != null;
+        loading = true;
+        EffectTitle.Visibility = EffectPanel.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
+        NameRow.Visibility = EditorPanel.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+        Board.Paintable = own;
+        if (own)
+        {
+            NameBox.Text = animation!.Name;
+            About.Text = Lang.T("Click or drag over keys to color them, right-click to turn them off. Saved automatically.",
+                "Clic sau trage peste taste ca să le colorezi, clic dreapta ca să le stingi. Se salvează automat.");
+            FrameMsSlider.Value = animation.FrameMs;
+            SmoothBox.IsChecked = animation.Smooth;
+            ShowFrameMs();
+        }
+        else
+        {
+            EffectTitle.Text = effect!.Name;
+            About.Text = effect.About;
+            SpeedSlider.Value = effect.Speed;
+            ShowSpeed();
+            ShowColorSlots();
+        }
+        loading = false;
+        settings.Selected = own ? AnimationKey(animation!) : effect!.Id;
+        QueueSave();
+    }
+
+    // ---- effect settings
+
+    void ShowColorSlots()
+    {
+        ColorSlots.Children.Clear();
+        var owner = effect!;
+        for (int i = 0; i < owner.Colors.Length; i++)
+        {
+            int slot = i;
+            var label = owner.ColorSlots[slot].Label;
+            var button = Swatch(owner.Colors[slot], label);
+            button.Width = button.Height = 34;
+            button.Click += (_, _) =>
+            {
+                if (AskColor(owner.Colors[slot]) is not { } c) return;
+                owner.Colors[slot] = c;
+                button.Background = KeyboardView.Solid(c);
+                QueueSave();
+            };
+            ColorSlots.Children.Add(button);
+            ColorSlots.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 22, 0) });
+        }
+    }
+
+    void SpeedChanged(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loading || effect == null) return;
+        player.Speed = effect.Speed = Math.Round(SpeedSlider.Value, 2);
+        ShowSpeed();
+        QueueSave();
+    }
+
+    void ShowSpeed() => SpeedText.Text = $"{effect!.Speed:0.0}×";
+
+    void ResetEffect(object s, RoutedEventArgs e)
+    {
+        if (effect == null) return;
+        player.Speed = effect.Speed = 1;
+        effect.Colors = effect.DefaultColors();
+        ShowPanels();
+    }
+
+    void BrightnessChanged(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loading) return;
+        settings.Brightness = Math.Round(BrightnessSlider.Value) / 100;
+        ShowBrightness();
+        QueueSave();
+    }
+
+    void ShowBrightness()
+    {
+        player.Brightness = (float)(BrightnessSlider.Value / 100);
+        BrightnessText.Text = $"{BrightnessSlider.Value:0}%";
+    }
+
+    // ---- drawing
+
+    int FrameIndex => Math.Max(0, Timeline.SelectedIndex);
+
+    void KeyTouched(int key, bool erase)
+    {
+        if (animation == null)
+        {
+            (effect as IKeyReactive)?.KeyPressed(key);
+            return;
+        }
+        SetPlaying(false);
+        var frame = (Rgb[])animation.Frame(FrameIndex).Clone();
+        frame[key] = erase ? Rgb.Black : paint;
+        ReplaceFrame(frame);
+    }
+
+    void ReplaceFrame(Rgb[] colors)
+    {
+        int i = FrameIndex;
+        animation!.SetFrame(i, colors);
+        ((ListBoxItem)Timeline.Items[i]).Content = new FrameThumb(colors);
+        Changed();
+    }
+
+    void SetPaint(Rgb c)
+    {
+        paint = c;
+        CurrentColor.Background = KeyboardView.Solid(c);
+        settings.Color = c.ToString();
+    }
+
+    void PickPaint(object s, RoutedEventArgs e) { if (AskColor(paint) is { } c) SetPaint(c); }
+
+    Rgb? AskColor(Rgb start)
+    {
+        using var dialog = new System.Windows.Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(start.R, start.G, start.B) };
+        var owner = new System.Windows.Forms.NativeWindow();
+        owner.AssignHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        try { return dialog.ShowDialog(owner) == System.Windows.Forms.DialogResult.OK ? new Rgb(dialog.Color.R, dialog.Color.G, dialog.Color.B) : null; }
+        finally { owner.ReleaseHandle(); }
+    }
+
+    void FillFrame(object s, RoutedEventArgs e) => FillWith(paint);
+    void ClearFrame(object s, RoutedEventArgs e) => FillWith(Rgb.Black);
+
+    void FillWith(Rgb c)
+    {
+        PushUndo();
+        SetPlaying(false);
+        var frame = new Rgb[Keys.Count];
+        Array.Fill(frame, c);
+        ReplaceFrame(frame);
+    }
+
+    void PushUndo()
+    {
+        if (undo.Count >= 500) undo.Clear();
+        undo.Push((animation!.Snapshot(), FrameIndex));
+        UndoButton.IsEnabled = true;
+    }
+
+    void Undo(object? s, RoutedEventArgs? e)
+    {
+        if (animation == null || undo.Count == 0) return;
+        var (frames, selected) = undo.Pop();
+        animation.Restore(frames);
+        FramesChanged(selected);
+    }
+
+    // ---- timeline
+
+    void RebuildTimeline(int select)
+    {
+        loading = true;
+        Timeline.Items.Clear();
+        foreach (var frame in animation!.Snapshot()) Timeline.Items.Add(new ListBoxItem { Content = new FrameThumb(frame) });
+        Timeline.SelectedIndex = Math.Clamp(select, 0, Timeline.Items.Count - 1);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => (Timeline.SelectedItem as ListBoxItem)?.BringIntoView());
+        loading = false;
+        UndoButton.IsEnabled = undo.Count > 0;
+        UpdateFrameButtons();
+    }
+
+    void FramePicked(object s, SelectionChangedEventArgs e)
+    {
+        if (loading || animation == null || Timeline.SelectedIndex < 0) return;
+        SetPlaying(false);
+        UpdateFrameButtons();
+    }
+
+    void UpdateFrameButtons()
+    {
+        DeleteFrameButton.IsEnabled = PlayButton.IsEnabled = animation!.FrameCount > 1;
+        MoveLeft.IsEnabled = FrameIndex > 0;
+        MoveRight.IsEnabled = FrameIndex < animation.FrameCount - 1;
+    }
+
+    void SetPlaying(bool on)
+    {
+        if (on && !playing) player.Play(animation!, 1);
+        playing = on;
+        animation!.HeldFrame = on ? null : FrameIndex;
+        ShowPlayButton();
+    }
+
+    void ShowPlayButton() => PlayButton.Content = playing ? Lang.T("Pause", "Pauză") : Lang.T("Play", "Redă");
+
+    void TogglePlay(object s, RoutedEventArgs e) => SetPlaying(!playing);
+    void AddFrame(object s, RoutedEventArgs e) => InsertFrame(new Rgb[Keys.Count]);
+    void CopyFrame(object s, RoutedEventArgs e) => InsertFrame(animation!.Frame(FrameIndex));
+
+    void InsertFrame(Rgb[] colors)
+    {
+        if (animation!.FrameCount >= Animation.MaxFrames) return;
+        PushUndo();
+        int at = FrameIndex + 1;
+        animation.Insert(at, colors);
+        FramesChanged(at);
+    }
+
+    void DeleteFrame(object s, RoutedEventArgs e)
+    {
+        PushUndo();
+        int at = FrameIndex;
+        animation!.Remove(at);
+        FramesChanged(at);
+    }
+
+    void MoveFrameLeft(object s, RoutedEventArgs e) => MoveFrame(-1);
+    void MoveFrameRight(object s, RoutedEventArgs e) => MoveFrame(1);
+
+    void MoveFrame(int by)
+    {
+        int from = FrameIndex, to = from + by;
+        if (to < 0 || to >= animation!.FrameCount) return;
+        PushUndo();
+        animation.Swap(from, to);
+        FramesChanged(to);
+    }
+
+    void FramesChanged(int select)
+    {
+        RebuildTimeline(select);
+        SetPlaying(false);
+        Changed();
+    }
+
+    void FrameMsChanged(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loading || animation == null) return;
+        animation.FrameMs = (int)FrameMsSlider.Value;
+        ShowFrameMs();
+        Changed();
+    }
+
+    void ShowFrameMs() => FrameMsText.Text = $"{animation!.FrameMs} ms / " + Lang.T("frame", "cadru");
+
+    void SmoothChanged(object s, RoutedEventArgs e)
+    {
+        if (loading || animation == null) return;
+        animation.Smooth = SmoothBox.IsChecked == true;
+        Changed();
+    }
+
+    // ---- my animations
+
+    void NewAnimation(object s, RoutedEventArgs e) => Try(Lang.T("Could not create the animation", "Nu am putut crea animația"), () =>
+    {
+        var a = new Animation();
+        store.Save(a);
+        AddToList(a);
+        NameBox.Focus();
+        NameBox.SelectAll();
+    });
+
+    void ImportAnimation(object s, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = Lang.T("PrismKeys animations", "Animații PrismKeys") + " (*.json)|*.json",
+            Title = Lang.T("Choose an animation", "Alege o animație"),
+        };
+        if (dialog.ShowDialog(this) == true) Try(Lang.T("Could not import", "Nu am putut importa"), () => AddToList(store.Import(dialog.FileName)));
+    }
+
+    void AddToList(Animation a)
+    {
+        animations.Add(a);
+        ShowEmptyHint();
+        AnimationList.SelectedItem = a;
+        AnimationList.ScrollIntoView(a);
+    }
+
+    void ShowEmptyHint() => NoAnimations.Visibility = animations.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    void DeleteAnimation(object s, RoutedEventArgs e)
+    {
+        if (animation is not { } a) return;
+        if (MessageBox.Show(this, Lang.T($"Delete the animation “{a.Name}”? Its file goes to the Recycle Bin.",
+                $"Ștergi animația „{a.Name}”? Fișierul ajunge în Coșul de reciclare."), "PrismKeys",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Try(Lang.T("Could not delete the animation", "Nu am putut șterge animația"), () =>
+        {
+            SaveNow(); // so the recycled file holds the latest drawing
+            store.Delete(a);
+            EffectList.SelectedItem = effects[0];
+            animations.Remove(a);
+            ShowEmptyHint();
+        });
+    }
+
+    void ShowFile(object s, RoutedEventArgs e)
+    {
+        SaveNow();
+        if (animation?.Path is { } path) Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+    }
+
+    void NameKeyDown(object s, KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        CommitName();
+        Timeline.Focus();
+    }
+
+    void NameChanged(object s, RoutedEventArgs e) => CommitName();
+
+    void CommitName()
+    {
+        if (animation == null || loading) return;
+        var name = NameBox.Text.Trim();
+        if (name.Length == 0) { NameBox.Text = animation.Name; return; }
+        if (name == animation.Name) return;
+        animation.Name = name;
+        AnimationList.Items.Refresh();
+        Changed();
+        SaveNow();
+    }
+
+    // ---- saving
+
+    void Changed()
+    {
+        dirty = animation;
+        QueueSave();
+    }
+
+    void QueueSave()
+    {
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    void SaveNow()
+    {
+        saveTimer.Stop();
+        Try(Lang.T("Could not save", "Nu am putut salva"), () =>
+        {
+            if (dirty is { } a) { store.Save(a); dirty = null; }
+            if (animation != null) settings.Selected = AnimationKey(animation);
+            foreach (var e in effects) settings.Effects[e.Id] = new(e.Speed, e.Colors.Select(c => c.ToString()).ToArray());
+            store.SaveSettings(settings);
+        });
+    }
+
+    void Try(string what, Action action)
+    {
+        try { action(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or OperationCanceledException or System.Security.SecurityException)
+        {
+            Notify($"{what}: {(e is JsonException ? Lang.T("the file is not in the right format.", "fișierul nu are formatul potrivit.") : e.Message)}");
+            UpdateStatus();
+        }
+    }
+
+    void Notify(string text) => (notice, noticeUntil) = (text, DateTime.Now.AddSeconds(8));
+
+    // ---- tray and starting with Windows
+
+    /// <summary>Called once by the app. Started by Windows, the lights go on without a click.</summary>
+    internal void Begin(bool byWindows)
+    {
+        tray = new Tray(Open, () => SetLive(!player.Live), Exit);
+        UpdateStatus();
+        if (byWindows) SetLive(true);
+        if (byWindows && settings.StartInTray) ShowPreview(false);
+        else Open();
+    }
+
+    internal void Open()
+    {
+        if (finished) return;
+        ShowPreview(true);
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Board.Focus();
+    }
+
+    void ShowPreview(bool on)
+    {
+        player.Visible = on;
+        if (on) screenTimer.Start(); else screenTimer.Stop();
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (tray == null || finished || !settings.CloseToTray) return;
+        e.Cancel = true;
+        CommitName();
+        SettingsPopup.IsOpen = false;
+        Hide();
+        ShowPreview(false);
+        if (!settings.TrayExplained)
+        {
+            settings.TrayExplained = true;
+            tray.Tell(Lang.T("The app stays here, next to the clock. Click the icon to open it, right-click to exit.",
+                "Aplicația rămâne aici, lângă ceas. Clic pe iconiță ca să o deschizi, clic dreapta ca să ieși."));
+        }
+        SaveNow();
+    }
+
+    void Exit()
+    {
+        Finish();
+        Exited?.Invoke();
+    }
+
+    /// <summary>Saves, stops the lights and removes the tray icon.</summary>
+    internal void Finish()
+    {
+        if (finished) return;
+        CommitName();
+        SaveNow();
+        finished = true;
+        screenTimer.Stop();
+        statusTimer.Stop();
+        player.Dispose();
+        liveLock?.Dispose();
+        tray?.Dispose();
+    }
+
+    void OpenSettings(object s, RoutedEventArgs e)
+    {
+        if (DateTime.Now - settingsClosed < TimeSpan.FromMilliseconds(250)) return; // this click just closed it
+        ShowSettings();
+        SettingsPopup.IsOpen = true;
+    }
+
+    void SettingsClosed(object? s, EventArgs e) => settingsClosed = DateTime.Now;
+
+    void ShowSettings()
+    {
+        loading = true;
+        AutostartBox.IsChecked = StartInTrayBox.IsEnabled = Autostart.IsOn;
+        StartInTrayBox.IsChecked = settings.StartInTray;
+        CloseToTrayBox.IsChecked = settings.CloseToTray;
+        (Lang.Current.Romanian ? RomanianButton : EnglishButton).IsChecked = true;
+        loading = false;
+    }
+
+    void LanguagePicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        CommitName();
+        Lang.Current.Romanian = s == RomanianButton; // texts written in XAML follow by themselves
+        settings.Language = Lang.Current.Romanian ? "ro" : "en";
+        EffectList.Items.Refresh();
+        ShowPanels();
+        if (animation != null) ShowPlayButton();
+        UpdateStatus();
+        QueueSave();
+    }
+
+    void AutostartClicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        bool on = AutostartBox.IsChecked == true;
+        Try(Lang.T("Could not change starting with Windows", "Nu am putut schimba pornirea cu Windows"), () => Autostart.Set(on));
+        ShowSettings(); // shows what Windows really has
+    }
+
+    void StartInTrayClicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.StartInTray = StartInTrayBox.IsChecked == true;
+        QueueSave();
+    }
+
+    void CloseToTrayClicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.CloseToTray = CloseToTrayBox.IsChecked == true;
+        QueueSave();
+    }
+
+    // ---- keyboard link
+
+    void ToggleLive(object s, RoutedEventArgs e) => SetLive(!player.Live);
+
+    void SetLive(bool on)
+    {
+        if (on && !player.Live)
+        {
+            if (VendorRunning())
+            {
+                Explain(Lang.T("The Aula software is open. Close it completely, including next to the clock, then start again.",
+                    "Softul Aula este deschis. Închide-l complet, inclusiv din zona de lângă ceas, apoi pornește din nou."));
+                return;
+            }
+            liveLock = new Mutex(false, "PrismKeysLive", out bool free); // the name test_key.py uses too
+            if (!free)
+            {
+                liveLock.Dispose();
+                liveLock = null;
+                Explain(Lang.T("Another copy of the app or the single-key test is already using the keyboard. Close it, then start again.",
+                    "Altă copie a aplicației sau testul cu o tastă folosește deja tastatura. Închide-o, apoi pornește din nou."));
+                return;
+            }
+        }
+        player.Live = on;
+        if (!on) ReleaseKeyboard();
+        UpdateStatus();
+    }
+
+    void ReleaseKeyboard()
+    {
+        liveLock?.Dispose();
+        liveLock = null;
+    }
+
+    void Explain(string text)
+    {
+        if (IsVisible) MessageBox.Show(this, text, "PrismKeys", MessageBoxButton.OK, MessageBoxImage.Information);
+        else tray?.Tell(text);
+    }
+
+    static bool VendorRunning()
+    {
+        var found = Process.GetProcessesByName("OemDrv");
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
+    }
+
+    void UpdateStatus()
+    {
+        if (player.Live && VendorRunning())
+        {
+            player.Live = false;
+            ReleaseKeyboard();
+            Notify(Lang.T("Stopped: the Aula software was opened.", "Oprit: s-a deschis softul Aula."));
+            if (!IsVisible) tray?.Tell(Lang.T("The animation stopped because the Aula software was opened.", "Animația s-a oprit, pentru că s-a deschis softul Aula."));
+        }
+        bool live = player.Live;
+        LiveButton.Content = live ? Lang.T("Stop", "Oprește") : Lang.T("Start on keyboard", "Pornește pe tastatură");
+        LiveButton.Background = (Brush)FindResource(live ? "RaisedOver" : "Accent");
+        LiveButton.Foreground = (Brush)FindResource(live ? "Text" : "OnAccent");
+        var (text, color) = !live ? (Lang.T("On screen only", "Doar pe ecran"), new Rgb(0x7C, 0x80, 0x87))
+            : player.Link == LinkState.Sending ? (Lang.T("Running on the keyboard", "Rulează pe tastatură"), new Rgb(0x5B, 0xD1, 0x6E))
+            : (Lang.T("Looking for the keyboard on the cable…", "Caut tastatura pe cablu…"), new Rgb(0xF2, 0xB7, 0x2F));
+        StatusText.Text = notice != null && DateTime.Now < noticeUntil ? notice : text;
+        StatusText.ToolTip = StatusText.Text;
+        StatusDot.Fill = KeyboardView.Solid(color);
+        tray?.Update(live, text);
+    }
+
+    // ---- window
+
+    void UpdateScreen()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        player.CopyShown(shown);
+        Board.Show(shown);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        int dark = 1; // dark title bar; ignored by Windows versions that lack it
+        DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, 20, ref dark, sizeof(int));
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi")]
+    static extern int DwmSetWindowAttribute(nint window, int attribute, ref int value, int size);
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (animation != null && Keyboard.FocusedElement is not TextBox) EditorShortcut(e);
+        if (e.Handled || e.OriginalSource != Board) return;
+        // Someone is trying out the effect: only Tab and Alt combinations such as Alt+F4 still reach the window
+        bool menuKey = e.Key == System.Windows.Input.Key.System
+            && e.SystemKey is System.Windows.Input.Key.F10 or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt;
+        e.Handled = menuKey || e.Key is not (System.Windows.Input.Key.Tab or System.Windows.Input.Key.System);
+    }
+
+    /// <summary>After a click the keys go to the board, so arrows, Space or Enter do not work the thing just clicked.</summary>
+    protected override void OnPreviewMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseUp(e);
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (SettingsPopup.IsOpen || NameBox.IsKeyboardFocused || FocusManager.GetFocusedElement(this) is TextBox || Timeline.IsKeyboardFocusWithin) return;
+            Board.Focus();
+        });
+    }
+
+    void EditorShortcut(KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            Undo(null, null);
+            e.Handled = true;
+        }
+        else if (e.Key == System.Windows.Input.Key.Space && Keyboard.FocusedElement is not (Button or CheckBox) && animation!.FrameCount > 1)
+        {
+            SetPlaying(!playing);
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        Exit();
+    }
+}

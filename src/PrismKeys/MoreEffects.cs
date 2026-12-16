@@ -1,0 +1,427 @@
+namespace PrismKeys;
+
+/// <summary>Smooth, repeatable randomness for effects that need to look natural.</summary>
+static class Noise
+{
+    /// <summary>Soft noise in [0, 1], about one bump per unit.</summary>
+    public static double At(double x, double y)
+    {
+        int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
+        double fx = Smooth(x - ix), fy = Smooth(y - iy);
+        double top = Hash(ix, iy) + (Hash(ix + 1, iy) - Hash(ix, iy)) * fx;
+        double bottom = Hash(ix, iy + 1) + (Hash(ix + 1, iy + 1) - Hash(ix, iy + 1)) * fx;
+        return top + (bottom - top) * fy;
+    }
+
+    public static double Smooth(double t) => t * t * (3 - 2 * t);
+
+    /// <summary>The same two numbers always give the same value in [0, 1].</summary>
+    public static double Hash(int x, int y)
+    {
+        unchecked
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263);
+            h = (h ^ (h >> 13)) * 1274126177;
+            return ((h ^ (h >> 16)) & 0xFFFF) / 65535.0;
+        }
+    }
+}
+
+/// <summary>For effects that remember something from one frame to the next.</summary>
+public abstract class SteppedEffect : KeyEffect
+{
+    double last;
+    bool started;
+
+    public sealed override void Render(double time, Span<Rgb> keys)
+    {
+        if (!started || time < last) // first frame, or chosen again from the list
+        {
+            started = true;
+            last = time;
+            Restart();
+        }
+        double dt = Math.Min(time - last, .25);
+        last = time;
+        Step(time, dt, keys);
+    }
+
+    protected abstract void Restart();
+    protected abstract void Step(double time, double dt, Span<Rgb> keys);
+}
+
+public sealed class TwinkleLights : KeyEffect
+{
+    public override string Id => "bulbs";
+    public override string Name => Lang.T("Christmas lights", "Luminițe de brad");
+    public override string About => Lang.T("Colored bulbs that take turns glowing, like the lights on a Christmas tree.", "Beculețe colorate care se aprind și se sting pe rând, ca instalația de pe brad.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Bulb 1", "Bec 1"), new Rgb(255, 0, 0)), (Lang.T("Bulb 2", "Bec 2"), new Rgb(0, 220, 30)), (Lang.T("Bulb 3", "Bec 3"), new Rgb(255, 150, 0)), (Lang.T("Bulb 4", "Bec 4"), new Rgb(20, 70, 255)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            // Two circuits take turns, and each bulb is slightly out of step with its circuit
+            double phase = time / 3.2 + (i % 2) * .5 + Noise.Hash(i, 7) * .12;
+            double level = Noise.Smooth(.5 + .5 * Math.Sin(phase * Math.PI * 2));
+            keys[i] = Colors[(i + (int)Keys.All[i].Y) % 4].Scale(.06 + .94 * level);
+        }
+    }
+}
+
+public sealed class Snow : SteppedEffect
+{
+    readonly Random random = new();
+    readonly List<(double X, double Y, double Speed, double Sway)> flakes = new();
+    readonly double[] settled = new double[Keys.Count];
+    double next;
+
+    public override string Id => "snow";
+    public override string Name => Lang.T("Snowfall", "Ninsoare");
+    public override string About => Lang.T("Snowflakes drift down and settle on the bottom row, where they melt.", "Fulgi care plutesc încet și se adună pe rândul de jos, unde se topesc.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Snowflakes", "Fulgi"), new Rgb(255, 255, 255)), (Lang.T("Sky", "Cer"), new Rgb(0, 10, 45)) };
+
+    protected override void Restart()
+    {
+        flakes.Clear();
+        Array.Clear(settled);
+        next = 0;
+        for (int i = 0; i < 10; i++) Add(random.NextDouble() * Keys.Height);
+    }
+
+    void Add(double y) => flakes.Add((random.NextDouble() * Keys.Width, y, .9 + random.NextDouble() * .9, random.NextDouble() * 6.3));
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        for (next -= dt; next <= 0; next += .18 + random.NextDouble() * .25) Add(-1);
+        for (int f = flakes.Count - 1; f >= 0; f--)
+        {
+            var flake = flakes[f];
+            flake.Y += flake.Speed * dt;
+            flakes[f] = flake;
+            if (flake.Y < Keys.Height - .5) continue;
+            flakes.RemoveAt(f);
+            for (int i = 0; i < Keys.Count; i++)
+                if (Keys.All[i].Y > 5 && Math.Abs(Keys.All[i].CenterX - X(flake, time)) < Keys.All[i].W / 2 + .3) settled[i] = Math.Min(1, settled[i] + .4);
+        }
+
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            settled[i] *= Math.Exp(-dt * .22);
+            double level = settled[i] * .85;
+            foreach (var flake in flakes)
+            {
+                double across = Math.Max(0, Math.Abs(k.CenterX - X(flake, time)) - k.W / 2 + .5), down = k.CenterY - flake.Y;
+                level = Math.Max(level, 1 - Math.Sqrt(across * across + down * down) / 1.05);
+            }
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], level);
+        }
+    }
+
+    static double X((double X, double Y, double Speed, double Sway) f, double time) => f.X + Math.Sin(time * 1.1 + f.Sway) * .7;
+}
+
+public sealed class Aurora : KeyEffect
+{
+    public override string Id => "aurora";
+    public override string Name => Lang.T("Northern lights", "Auroră boreală");
+    public override string About => Lang.T("Slow curtains of light, like the northern sky.", "Perdele lente de lumină, ca pe cerul nordului.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Green", "Verde"), new Rgb(0, 255, 110)), (Lang.T("Turquoise", "Turcoaz"), new Rgb(0, 150, 255)), (Lang.T("Purple", "Violet"), new Rgb(160, 0, 255)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double bend = Noise.At(k.CenterY * .35, time * .25) * 3;
+            double curtain = Noise.At((k.CenterX + bend) * .42 + time * .22, time * .3);
+            double ray = Noise.At(k.CenterX * 1.4 - time * .5, 9 + time * .4);
+            double light = Math.Clamp((curtain - .22) * 2.6, 0, 1) * (.75 + .25 * ray);
+            double hue = Math.Clamp(Noise.At(k.CenterX * .18 - time * .12, 50 + k.CenterY * .3) * 2.4 - .2, 0, 2);
+            var color = hue < 1 ? Rgb.Lerp(Colors[0], Colors[1], hue) : Rgb.Lerp(Colors[1], Colors[2], hue - 1);
+            keys[i] = color.Scale(.04 + .96 * light);
+        }
+    }
+}
+
+public sealed class Stars : KeyEffect
+{
+    public override string Id => "stars";
+    public override string Name => Lang.T("Starry sky", "Cer înstelat");
+    public override string About => Lang.T("Stars that twinkle now and then, each at its own pace.", "Stele care clipesc rar, fiecare în ritmul ei.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Stars", "Stele"), new Rgb(255, 235, 190)), (Lang.T("Sky", "Cer"), new Rgb(4, 0, 30)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double cycle = time / (1.8 + 2.6 * Noise.Hash(i, 1)) + Noise.Hash(i, 2);
+            bool lit = Noise.Hash(i, 10 + (int)cycle) > .55;
+            double glow = lit ? Math.Pow(Math.Sin(Frac(cycle) * Math.PI), 3) : 0;
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], glow);
+        }
+    }
+}
+
+public sealed class Fireworks : SteppedEffect
+{
+    const double Life = 1.7;
+    readonly Random random = new();
+    readonly List<(double X, double Y, double Hue, double Reach, double Age)> bursts = new();
+    double next;
+
+    public override string Id => "fireworks";
+    public override string Name => Lang.T("Fireworks", "Artificii");
+    public override string About => Lang.T("Bursts of color in random places that open up and fade.", "Explozii de culoare în locuri la întâmplare, care se deschid și se sting.");
+
+    protected override void Restart()
+    {
+        bursts.Clear();
+        next = 0;
+    }
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        for (int b = bursts.Count - 1; b >= 0; b--)
+        {
+            var burst = bursts[b];
+            burst.Age += dt / Life;
+            if (burst.Age >= 1) bursts.RemoveAt(b); else bursts[b] = burst;
+        }
+        for (next -= dt; next <= 0; next += .35 + random.NextDouble() * .75)
+            bursts.Add((1 + random.NextDouble() * 14, .5 + random.NextDouble() * 5, random.NextDouble(), 2.6 + random.NextDouble() * 2.2, 0));
+
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double r = 0, g = 0, b = 0;
+            foreach (var burst in bursts)
+            {
+                double radius = burst.Reach * (1 - Math.Exp(-4.5 * burst.Age));
+                double distance = Math.Sqrt(Math.Pow(k.CenterX - burst.X, 2) + Math.Pow(k.CenterY - burst.Y, 2));
+                double ring = Math.Max(0, 1.35 - Math.Abs(distance - radius) / .95);
+                if (distance < radius) ring = Math.Max(ring, .3); // embers inside the ring
+                double spark = .7 + .3 * Noise.Hash(i, (int)(burst.Hue * 1000) + (int)(burst.Age * 14));
+                double level = Math.Min(1, ring * spark * 1.5 * (1 - burst.Age));
+                var color = Rgb.Lerp(Rgb.FromHue(burst.Hue), new Rgb(255, 255, 255), Math.Max(0, .7 - burst.Age * 4));
+                (r, g, b) = (r + color.R * level, g + color.G * level, b + color.B * level);
+            }
+            keys[i] = new((byte)Math.Min(255, r), (byte)Math.Min(255, g), (byte)Math.Min(255, b));
+        }
+    }
+}
+
+public sealed class Vortex : KeyEffect
+{
+    public override string Id => "vortex";
+    public override string Name => Lang.T("Vortex", "Vârtej");
+    public override string About => Lang.T("A rainbow spiral turning around the center.", "Un curcubeu în spirală care se rotește în jurul centrului.");
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double x = Keys.All[i].CenterX - Keys.Width / 2, y = (Keys.All[i].CenterY - Keys.Height / 2) * 1.8;
+            keys[i] = Rgb.FromHue(Math.Atan2(y, x) / (Math.PI * 2) + Math.Sqrt(x * x + y * y) * .07 - time * .35);
+        }
+    }
+}
+
+public sealed class Plasma : KeyEffect
+{
+    public override string Id => "plasma";
+    public override string Name => Lang.T("Lava lamp", "Lampă cu lavă");
+    public override string About => Lang.T("Soft blobs of color that slowly blend together.", "Pete moi de culoare care se amestecă încet.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Color 1", "Culoarea 1"), new Rgb(255, 0, 70)), (Lang.T("Color 2", "Culoarea 2"), new Rgb(255, 120, 0)), (Lang.T("Color 3", "Culoarea 3"), new Rgb(90, 0, 255)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double x = Keys.All[i].CenterX, y = Keys.All[i].CenterY;
+            double wave = Math.Sin(x * .55 + time * .9) + Math.Sin(y * .9 - time * 1.1) + Math.Sin((x + y) * .4 + time * .7)
+                + Math.Sin(Math.Sqrt(Math.Pow(x - 8 - 5 * Math.Sin(time * .4), 2) + Math.Pow(y - 3, 2) * 2) * .8 - time);
+            double p = Frac(wave / 8 + time * .04) * 3;
+            int from = (int)p % 3;
+            keys[i] = Rgb.Lerp(Colors[from], Colors[(from + 1) % 3], Noise.Smooth(p - Math.Floor(p)));
+        }
+    }
+}
+
+public sealed class Scanner : SteppedEffect
+{
+    readonly double[] glow = new double[Keys.Count];
+
+    public override string Id => "scanner";
+    public override string Name => Lang.T("Scanner", "Scaner");
+    public override string About => Lang.T("A bar of light sweeps from side to side and leaves a trail.", "O bară de lumină merge dintr-o parte în alta și lasă urmă.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Bar", "Bară"), new Rgb(255, 10, 0)), (Lang.T("Background", "Fundal"), new Rgb(10, 0, 0)) };
+
+    protected override void Restart() => Array.Clear(glow);
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        double at = Keys.Width * (.5 - .5 * Math.Cos(time * Math.PI / 1.5));
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double off = Math.Max(0, Math.Abs(k.CenterX - at) - k.W / 2 + .5);
+            glow[i] = Math.Max(glow[i] * Math.Exp(-dt * 4.5), Math.Max(0, 1 - off / 1.3));
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], glow[i]);
+        }
+    }
+}
+
+public sealed class Snake : SteppedEffect
+{
+    const double StepSeconds = .14;
+    const int FullLength = 16;
+    static readonly int[][] Neighbours = Enumerable.Range(0, Keys.Count).Select(FindNeighbours).ToArray();
+
+    readonly Random random = new();
+    readonly LinkedList<int> body = new(); // head first
+    int food;
+    double wait, ending;
+
+    public override string Id => "snake";
+    public override string Name => Lang.T("Snake", "Șarpe");
+    public override string About => Lang.T("The snake game, playing itself: it finds food, grows, then starts over.", "Jocul cu șarpele, care se joacă singur: caută mâncarea, crește, apoi o ia de la capăt.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Snake", "Șarpe"), new Rgb(0, 255, 60)), (Lang.T("Food", "Mâncare"), new Rgb(255, 30, 0)), (Lang.T("Background", "Fundal"), new Rgb(0, 4, 10)) };
+
+    protected override void Restart()
+    {
+        body.Clear();
+        body.AddFirst(Keys.IndexOf("G"));
+        wait = ending = 0;
+        PlaceFood();
+    }
+
+    void PlaceFood()
+    {
+        do food = random.Next(Keys.Count); while (body.Contains(food));
+    }
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        if (ending > 0) // blink, then start over
+        {
+            ending -= dt;
+            if (ending <= 0) Restart();
+        }
+        else
+            for (wait += dt; wait >= StepSeconds && ending <= 0; wait -= StepSeconds) Move();
+
+        keys.Fill(Colors[2]);
+        if (ending <= 0) keys[food] = Rgb.Lerp(Colors[1].Scale(.45), Colors[1], .5 + .5 * Math.Sin(time * 6));
+        double shown = ending <= 0 ? 1 : .55 + .45 * Math.Cos(ending * Math.PI * 2 / .6);
+        int part = 0;
+        foreach (int key in body)
+        {
+            var color = part == 0 ? Rgb.Lerp(Colors[0], new Rgb(255, 255, 255), .55) : Colors[0].Scale(1 - .75 * part / FullLength);
+            keys[key] = Rgb.Lerp(Colors[2], color, shown);
+            part++;
+        }
+    }
+
+    void Move()
+    {
+        int to = NextKey();
+        if (to < 0) { ending = 1.8; return; }
+        body.AddFirst(to);
+        if (to != food) body.RemoveLast();
+        else if (body.Count >= FullLength) ending = 1.8;
+        else PlaceFood();
+    }
+
+    /// <summary>First step of the shortest free way to the food; any free key if there is none; -1 when stuck.</summary>
+    int NextKey()
+    {
+        int head = body.First!.Value;
+        var from = new int[Keys.Count];
+        Array.Fill(from, -1);
+        from[head] = head;
+        var queue = new Queue<int>(new[] { head });
+        while (queue.Count > 0 && from[food] < 0)
+        {
+            int key = queue.Dequeue();
+            foreach (int n in Neighbours[key])
+            {
+                if (from[n] >= 0 || body.Contains(n)) continue;
+                from[n] = key;
+                queue.Enqueue(n);
+            }
+        }
+        if (from[food] >= 0)
+        {
+            int step = food;
+            while (from[step] != head) step = from[step];
+            return step;
+        }
+        var free = Neighbours[head].Where(n => !body.Contains(n)).ToArray();
+        return free.Length == 0 ? -1 : free[random.Next(free.Length)];
+    }
+
+    static int[] FindNeighbours(int key)
+    {
+        var all = Keys.All;
+        var k = all[key];
+        var near = new List<int>();
+        foreach (int side in new[] { -1, 1 }) // next key along the row
+            if (key + side >= 0 && key + side < all.Length && all[key + side].Y == k.Y) near.Add(key + side);
+        var rows = all.Select(a => a.Y).Distinct().OrderBy(y => y).ToList();
+        foreach (int side in new[] { -1, 1 }) // the key closest to straight above or below
+        {
+            int row = rows.IndexOf(k.Y) + side;
+            if (row < 0 || row >= rows.Count) continue;
+            near.Add(Enumerable.Range(0, all.Length).Where(i => all[i].Y == rows[row])
+                .MinBy(i => Math.Max(0, Math.Abs(all[i].CenterX - k.CenterX) - all[i].W / 2)));
+        }
+        return near.ToArray();
+    }
+}
+
+public sealed class Heartbeat : KeyEffect
+{
+    public override string Id => "heartbeat";
+    public override string Name => Lang.T("Heartbeat", "Bătăi de inimă");
+    public override string About => Lang.T("Two short beats spread from the center, then a pause.", "Două bătăi scurte pornesc din centru, apoi o pauză.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Beat", "Bătaie"), new Rgb(255, 0, 30)), (Lang.T("Pause", "Pauză"), new Rgb(18, 0, 4)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double x = Keys.All[i].CenterX - Keys.Width / 2, y = Keys.All[i].CenterY - Keys.Height / 2;
+            double distance = Math.Sqrt(x * x + y * y);
+            double t = Frac((time - distance * .03) / 1.5) * 1.5;
+            double level = Math.Max(Beat(t), .7 * Beat(t - .32)) * (1 - distance * .055);
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], level);
+        }
+    }
+
+    static double Beat(double t) => t < 0 ? 0 : t < .09 ? t / .09 : Math.Exp(-(t - .09) * 6);
+}
+
+public sealed class TwinWaves : KeyEffect
+{
+    public override string Id => "twins";
+    public override string Name => Lang.T("Twin waves", "Unde gemene");
+    public override string About => Lang.T("Two waves weaving together from left to right.", "Două unde care se împletesc de la stânga la dreapta.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("First wave", "Prima undă"), new Rgb(0, 220, 255)), (Lang.T("Second wave", "A doua undă"), new Rgb(255, 0, 170)), (Lang.T("Background", "Fundal"), new Rgb(2, 0, 12)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double swing = 2.5 * Math.Sin(k.CenterX * .52 - time * 2.4), middle = k.CenterY - Keys.Height / 2;
+            double first = Math.Max(0, 1 - Math.Abs(middle - swing) / 1.25), second = Math.Max(0, 1 - Math.Abs(middle + swing) / 1.25);
+            var both = Rgb.Lerp(Colors[0], Colors[1], first + second == 0 ? 0 : second / (first + second));
+            keys[i] = Rgb.Lerp(Colors[2], both, Math.Max(first, second));
+        }
+    }
+}

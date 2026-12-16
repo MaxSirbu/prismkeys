@@ -1,0 +1,78 @@
+# PrismKeys
+
+Custom per-key RGB animations and key-reactive effects for your keyboard, on Windows.
+
+![PrismKeys playing the Christmas wave effect](docs/effect.png)
+
+## Supported keyboards
+
+| Keyboard | Connection | Status |
+|---|---|---|
+| Aula F75 (USB `258A:010C`) | Cable | Works |
+| Aula F75 | 2.4 GHz, Bluetooth | Not supported |
+
+The goal is to support every RGB keyboard. Today it is only the one above.
+
+## Features
+
+- **26 effects.** 16 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 10 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **Adjustable.** Every effect has a speed, and most let you pick the colors.
+- **Your own animations.** Draw them frame by frame on a picture of the keyboard. Each one is a small `.json` file you can share.
+- **Runs in the tray**, and can start with Windows.
+- **English and Romanian.**
+
+![Drawing an animation](docs/editor.png)
+
+## Getting started
+
+You need Windows 10 or 11 (64-bit) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) to build it.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+This creates `dist\PrismKeys.exe`, a single file that runs without installing .NET. Use `-Destination <folder>` to put it somewhere else.
+
+1. Connect the keyboard with its cable.
+2. Close the Aula software completely, including its icon next to the clock.
+3. Open PrismKeys, choose an effect and press **Start on keyboard**.
+
+The animation plays while PrismKeys is running. When it stops, the keyboard goes back to its own effect.
+
+## Good to know
+
+- **It does not change the keyboard.** PrismKeys only asks for the model and sends live colors, which the keyboard does not store. It never touches the firmware.
+- **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere.
+- Animations and settings are in `Documents\PrismKeys`.
+
+## For developers
+
+| Path | What it is |
+|---|---|
+| `src/PrismKeys/Device.cs` | The only code that talks to the keyboard |
+| `src/PrismKeys/Keys.cs` | Position and LED index of every key |
+| `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
+| `src/PrismKeys/KeyEffects.cs` | Effects that react to keys |
+| `src/PrismKeys/Lang.cs` | Both languages: `Lang.T("English", "Română")` |
+| `tools/test_key.py` | Lights a single key, for diagnosis |
+
+To add an effect, write a `KeyEffect` class and list it in `KeyEffect.CreateAll()`.
+
+Run the checks with the command below. They also save pictures of the window and of every effect to the folder you give. Add `--keyboard 40` to play on the connected keyboard for 40 seconds.
+
+```powershell
+cd tests
+dotnet run -c Release -- <output folder>
+```
+
+## Credits
+
+The format of the live color packets comes from [OpenRGB](https://openrgb.org), whose Sinowealth driver documents this family of keyboards.
+
+PrismKeys is an independent project. It is not affiliated with or endorsed by Aula.
+
+## License
+
+Copyright (C) 2026 MaxSirbu
+
+PrismKeys is free software under the GNU General Public License, version 2 or (at your option) any later version. See [LICENSE](LICENSE).

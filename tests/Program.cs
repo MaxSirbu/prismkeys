@@ -1,0 +1,483 @@
+// Checks for PrismKeys. Usage: dotnet run -- <output folder> [--keyboard seconds]
+// Opens the real window off screen with its own data folder; --keyboard also sends frames to the connected F75.
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using PrismKeys;
+
+static class Program
+{
+    static int failed;
+    static string output = "";
+
+    static void Check(string what, bool ok)
+    {
+        Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}");
+        if (!ok) failed++;
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        output = Path.GetFullPath(args[0]);
+        Directory.CreateDirectory(output);
+        var data = Path.Combine(output, "data");
+        if (Directory.Exists(data)) Directory.Delete(data, true);
+
+        Layout();
+        Effects();
+        Files(data);
+        // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
+        new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
+        Startup();
+        Window(data);
+        int at = Array.IndexOf(args, "--keyboard");
+        if (at >= 0) RealKeyboard(double.Parse(args[at + 1]));
+        Console.WriteLine(failed == 0 ? "ALL PASSED" : $"{failed} FAILED");
+        return failed;
+    }
+
+    static void Layout()
+    {
+        Check("80 keys, each with its own LED", Keys.Count == 80 && Keys.All.Select(k => k.Led).Distinct().Count() == 80);
+        Check("no two keys overlap", !Keys.All.Any(a => Keys.All.Any(b => a != b && a.Y == b.Y && a.X < b.X + b.W && b.X < a.X + a.W)));
+        var ini = Environment.GetEnvironmentVariable("AULA_KB_INI");
+        if (!File.Exists(ini)) { Console.WriteLine("skip KB.ini comparison (AULA_KB_INI is not set to the vendor's file)"); return; }
+        var wrong = new List<string>();
+        int n = 0;
+        foreach (Match m in Regex.Matches(File.ReadAllText(ini), @"^;(.+?)\s*\r?\n\s*K\d+=\s*\d+,\d+,\d+,\d+,\s*0x02,0x([0-9A-Fa-f]+),0x00,(\d+)", RegexOptions.Multiline))
+        {
+            n++;
+            int i = Keys.IndexOf(m.Groups[1].Value);
+            int vk = Convert.ToInt32(m.Groups[2].Value, 16);
+            if (i < 0 || Keys.All[i].Led != int.Parse(m.Groups[3].Value) || (Keys.All[i].Vk != vk && Keys.All[i].Id != "Fn")) wrong.Add(m.Groups[1].Value);
+        }
+        Check($"{n} keys match the vendor's KB.ini {string.Join(" ", wrong)}", n == 80 && wrong.Count == 0);
+    }
+
+    static void Effects()
+    {
+        var keys = new Rgb[Keys.Count];
+        foreach (var e in KeyEffect.CreateAll())
+        {
+            var seen = new HashSet<Rgb>();
+            var clock = Stopwatch.StartNew();
+            for (int i = 0; i < 900; i++)
+            {
+                if (i % 20 == 0) (e as IKeyReactive)?.KeyPressed(i % 80);
+                e.Render(i / 30.0, keys);
+                foreach (var c in keys) seen.Add(c);
+            }
+            e.Render(0, keys); // chosen again: time starts over
+            e.Render(5000, keys); // long pause, for example after sleep
+            Check($"{e.Name}: {seen.Count} colours, {clock.Elapsed.TotalMilliseconds / 900:0.000} ms per frame", seen.Count > 10);
+        }
+        Check("every effect has its own id and name", KeyEffect.CreateAll().DistinctBy(e => e.Id).DistinctBy(e => e.Name).Count() == KeyEffect.CreateAll().Length);
+        foreach (var e in KeyEffect.CreateAll().Where(e => e is IKeyReactive)) // quick typing: nothing may get slow or stuck (the pool always sways a little)
+        {
+            var quiet = new Rgb[Keys.Count];
+            e.Render(0, quiet);
+            var slowest = TimeSpan.Zero;
+            for (int f = 1; f < 600; f++)
+            {
+                for (int n = 0; n < 3; n++) ((IKeyReactive)e).KeyPressed((f * 7 + n * 31) % Keys.Count);
+                var one = Stopwatch.StartNew();
+                e.Render(f / 30.0, keys);
+                if (f > 5 && one.Elapsed > slowest) slowest = one.Elapsed;
+            }
+            for (int f = 600; f < 600 + 30 * 60; f++) e.Render(f / 30.0, keys);
+            int off = Enumerable.Range(0, Keys.Count).Max(i => Math.Max(Math.Abs(keys[i].R - quiet[i].R), Math.Max(Math.Abs(keys[i].G - quiet[i].G), Math.Abs(keys[i].B - quiet[i].B))));
+            Check($"{e.Name}: slowest frame {slowest.TotalMilliseconds:0.0} ms; a minute after typing it is calm again (off by {off})", slowest.TotalMilliseconds < 15 && off < (e.Id == "water" ? 42 : 30));
+            ((IKeyReactive)e).KeyPressed(Keys.IndexOf("G"));
+            var before = keys.ToArray();
+            for (int f = 0; f < 6; f++) e.Render(80 + f / 30.0, keys);
+            Check($"{e.Name}: one key press is visible", !before.SequenceEqual(keys));
+        }
+        Sheet();
+        // The order measured in the video, at a key on the axis: white, red, green, red, green, red
+        var wave = new ChristmasWave();
+        int down = Keys.IndexOf("Down");
+        var order = "";
+        for (double t = 0; t < ChristmasWave.Period; t += .01)
+        {
+            wave.Render(t, keys);
+            var c = keys[down];
+            char now = c is { R: > 230, G: > 230, B: > 230 } ? 'W' : c is { R: > 200, G: < 60, B: < 60 } ? 'R' : c is { G: > 200, R: < 60, B: < 60 } ? 'G' : '.';
+            if (now != '.' && (order.Length == 0 || order[^1] != now)) order += now;
+        }
+        Check("Christmas order at the Down arrow: " + order, order.TrimEnd('W') is "WRGRGR");
+    }
+
+    /// <summary>One row per effect, eight moments 0.3 s apart.</summary>
+    static void Sheet()
+    {
+        const double s = 15, cell = Keys_ * s + 14, row = 6.25 * s + 14;
+        var all = KeyEffect.CreateAll();
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, 8 * cell + 120, all.Length * row));
+            for (int e = 0; e < all.Length; e++)
+            {
+                dc.DrawText(new FormattedText(all[e].Name, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 13, Brushes.White, 1), new Point(4, e * row + 36));
+                var keys = new Rgb[Keys.Count];
+                for (int f = 0; f < 60 + 8 * 9; f++)
+                {
+                    if (f % 11 == 0) (all[e] as IKeyReactive)?.KeyPressed(Keys.IndexOf("ASDFGHJKL"[f / 11 % 9].ToString()));
+                    all[e].Render(f / 30.0, keys);
+                    if (f < 60 || (f - 60) % 9 != 0) continue;
+                    for (int i = 0; i < keys.Length; i++)
+                    {
+                        var k = Keys.All[i];
+                        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(keys[i].R, keys[i].G, keys[i].B)), null,
+                            new Rect(120 + (f - 60) / 9 * cell + k.X * s, e * row + k.Y * s, k.W * s - 1.5, s - 1.5));
+                    }
+                }
+            }
+        }
+        var bitmap = new RenderTargetBitmap((int)(8 * cell + 120), (int)(all.Length * row), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(output, "sheet.png"));
+        png.Save(file);
+    }
+
+    const double Keys_ = 16;
+
+    static void Files(string data)
+    {
+        var documents = Directory.CreateDirectory(Path.Combine(data, "documents")).FullName;
+        var earlier = new Store(Path.Combine(documents, "Aula F75 Studio"));
+        earlier.Save(new Animation { Name = "Kept" });
+        File.WriteAllText(Path.Combine(documents, "Aula F75 Studio", "setari.config"), "{\"Language\":\"ro\"}");
+        EarlierName.MoveFiles(documents);
+        EarlierName.MoveFiles(documents);
+        var carried = new Store(Path.Combine(documents, "PrismKeys"));
+        Check("animations and settings from the earlier name carry over", carried.LoadAll(out _).Single().Name == "Kept" && carried.LoadSettings().Language == "ro"
+            && !Directory.Exists(Path.Combine(documents, "Aula F75 Studio")));
+        var store = new Store(Path.Combine(data, "files"));
+        var a = new Animation { Name = "Test: ăîșț / *", FrameMs = 90, Smooth = true };
+        var frame = new Rgb[Keys.Count];
+        frame[Keys.IndexOf("\\")] = new(1, 2, 3);
+        frame[Keys.IndexOf("Space")] = new(255, 0, 128);
+        a.Insert(1, frame);
+        store.Save(a);
+        var b = store.LoadAll(out var bad).Single();
+        Check("saved animation reads back the same", bad.Count == 0 && b.Name == a.Name && b.FrameMs == 90 && b.Smooth && b.FrameCount == 2 && b.Frame(1).SequenceEqual(frame));
+        var first = b.Path;
+        b.Name = "Alt nume";
+        store.Save(b);
+        Check("renaming moves the file", !File.Exists(first) && File.Exists(b.Path));
+        var twin = store.Import(b.Path!);
+        Check("import keeps both files", twin.Path != b.Path && File.Exists(twin.Path) && File.Exists(b.Path));
+        foreach (var (what, text) in new[] { ("not json", "hello"), ("no frames", "{\"name\":\"x\"}"), ("empty", ""), ("null", "null"), ("wrong type", "{\"frames\":[{\"A\":5}]}") })
+        {
+            var file = Path.Combine(data, "files", "bad.json");
+            File.WriteAllText(file, text);
+            try { store.LoadAll(out bad); Check($"broken file is reported, not fatal: {what}", bad.SequenceEqual(new[] { "bad.json" })); }
+            catch (Exception e) { Check($"broken file is reported, not fatal: {what} ({e.GetType().Name})", false); }
+            File.Delete(file);
+        }
+        var odd = Animation.FromJson("{\"frameMs\":-5,\"frames\":[{\"Nope\":\"#FF0000\",\"A\":\"red\",\"b\":\"#00ff00\"}]}");
+        Check("a null frame becomes an empty one", Animation.FromJson("{\"frames\":[null]}").Frame(0).All(c => c.IsBlack));
+        Check("unknown keys and colours are skipped", odd.FrameMs == Animation.MinFrameMs && odd.Frame(0).Count(c => !c.IsBlack) == 1 && odd.Frame(0)[Keys.IndexOf("B")] == new Rgb(0, 255, 0));
+    }
+
+    static void Startup()
+    {
+        Autostart.Root = @"Software\PrismKeys.Tests"; // never the real Run key
+        try
+        {
+            Check("starting with Windows is off at first", !Autostart.IsOn);
+            Autostart.Set(true);
+            using (var run = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Autostart.Root + @"\Run"))
+                Check("the entry points at this program, quoted, with --startup",
+                    (string?)run!.GetValue("PrismKeys") == $"\"{Environment.ProcessPath}\" --startup" && Autostart.IsOn);
+            using (var approved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Autostart.Root + @"\Explorer\StartupApproved\Run"))
+            {
+                approved.SetValue("PrismKeys", new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+                Check("disabled in Task Manager counts as off", !Autostart.IsOn);
+                approved.SetValue("PrismKeys", new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+                Check("enabled in Task Manager counts as on", Autostart.IsOn);
+                approved.SetValue("PrismKeys", new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            }
+            Autostart.Set(true);
+            Check("switching it on again in the app works", Autostart.IsOn);
+            Autostart.Set(false);
+            Check("switching it off removes it", !Autostart.IsOn);
+
+            const string earlier = "Aula F75 Studio";
+            using var entries = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Autostart.Root + @"\Run");
+            EarlierName.MoveAutostart();
+            Check("no earlier entry: starting with Windows stays off", !Autostart.IsOn);
+            entries.SetValue(earlier, "old");
+            EarlierName.MoveAutostart();
+            Check("an earlier entry is replaced by the new one", Autostart.IsOn && entries.GetValue(earlier) == null);
+            Autostart.Set(false);
+            entries.SetValue(earlier, "old");
+            using (var approved = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Autostart.Root + @"\Explorer\StartupApproved\Run")) approved.SetValue(earlier, new byte[] { 3, 0 });
+            EarlierName.MoveAutostart();
+            Check("an earlier entry disabled in Task Manager stays off", !Autostart.IsOn && entries.GetValue(earlier) == null);
+        }
+        finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Autostart.Root, false); }
+    }
+
+    static void Window(string data)
+    {
+        var folder = Path.Combine(data, "window");
+        var w = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
+        w.Show();
+        var effects = (ListBox)w.FindName("EffectList");
+        foreach (KeyEffect e in effects.Items)
+        {
+            effects.SelectedItem = e;
+            for (int i = 0; i < 4; i++) { (e as IKeyReactive)?.KeyPressed(Keys.IndexOf("GKQ/"[i].ToString())); Pump(.2); }
+            Pump(e.Id == "christmas" ? 1.2 : .2);
+            Shot(w, "effect-" + e.Id);
+        }
+
+        effects.ScrollIntoView(effects.Items.Cast<KeyEffect>().Last());
+        Pump(.2);
+        Shot(w, "list-end");
+        var headings = effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
+        Check("effects are listed in two groups, in order", headings.Count == 2 && headings[1].Items.All(e => e is IKeyReactive) && !headings[0].Items.Any(e => e is IKeyReactive)
+            && headings.SelectMany(h => h.Items).Cast<KeyEffect>().Select(e => e.Id).SequenceEqual(KeyEffect.CreateAll().Select(e => e.Id)));
+        TypingLeavesTheEffectAlone(w, effects);
+        Languages(w, effects, folder);
+
+        Call(w, "ShowSettings");
+        var panel = (FrameworkElement)w.FindName("SettingsPanel");
+        ((System.Windows.Controls.Primitives.Popup)w.FindName("SettingsPopup")).IsOpen = true;
+        Pump(.3);
+        Picture((FrameworkElement)panel.Parent, w.Background, "settings");
+        ((System.Windows.Controls.Primitives.Popup)w.FindName("SettingsPopup")).IsOpen = false;
+
+        var board = (KeyboardView)w.FindName("Board");
+        Check("clicking a key's centre finds that key", Enumerable.Range(0, Keys.Count).All(i => board.KeyAt(board.PointOf(i)) == i));
+        Check("clicking outside finds nothing", board.KeyAt(new Point(1, 1)) == -1);
+
+        Click(w, "New animation");
+        var list = (ListBox)w.FindName("AnimationList");
+        var a = (Animation)list.SelectedItem;
+        var timeline = (ListBox)w.FindName("Timeline");
+        Check("a new animation has one empty frame", a.FrameCount == 1 && timeline.Items.Count == 1);
+        Check("a new animation is ready to be named", System.Windows.Input.FocusManager.GetFocusedElement(w) is TextBox);
+        ((UIElement)board).RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseDownEvent });
+        board.ReleaseMouseCapture();
+        Check("clicking the board leaves the name box", System.Windows.Input.FocusManager.GetFocusedElement(w) == board);
+        Call(w, "SetPaint", new Rgb(0, 200, 255));
+        foreach (var id in "QWERTY") { Call(w, "PushUndo"); Call(w, "KeyTouched", Keys.IndexOf(id.ToString()), false); }
+        Click(w, "Duplicate frame");
+        Call(w, "PushUndo"); Call(w, "KeyTouched", Keys.IndexOf("Q"), true);
+        Check("frames are independent", a.FrameCount == 2 && !a.Frame(0)[Keys.IndexOf("Q")].IsBlack && a.Frame(1)[Keys.IndexOf("Q")].IsBlack);
+        Pump(.2);
+        Shot(w, "editor");
+        Call(w, "Undo", null, null);
+        Check("undo brings the key back", !a.Frame(1)[Keys.IndexOf("Q")].IsBlack);
+        Click(w, "New frame");
+        Click(w, "Fill all");
+        Check("fill colours every key", a.FrameCount == 3 && a.Frame(2).All(c => c == new Rgb(0, 200, 255)));
+        Click(w, "←");
+        Check("moving a frame left", a.Frame(1).All(c => !c.IsBlack) && timeline.SelectedIndex == 1);
+        Click(w, "Play");
+        Check("play shows frames in turn", a.HeldFrame == null);
+        Pump(.3);
+        Click(w, "Pause");
+        for (int i = 0; i < 12; i++) Click(w, "Duplicate frame");
+        Pump(.2);
+        var last = (ListBoxItem)timeline.SelectedItem;
+        Check("the selected frame is fully visible", last.TransformToAncestor(timeline).Transform(new Point(last.ActualWidth, 0)).X <= timeline.ActualWidth + 1);
+        list.UpdateLayout();
+        Check("the list shows the animation's name", Texts(list).Contains(a.Name));
+        Shot(w, "editor-many");
+        Language(w, "Romanian");
+        Check("the editor follows the language and keeps the animation", list.SelectedItem == a && Buttons(w).Contains("Cadru nou") && Buttons(w).Contains("Redă")
+            && !Buttons(w).Contains("New frame") && ((TextBox)w.FindName("NameBox")).Text == a.Name);
+        w.Width = w.MinWidth; w.Height = w.MinHeight;
+        Pump(.3);
+        Shot(w, "editor-small-ro");
+        Language(w, "English");
+        w.Width = w.MinWidth; w.Height = w.MinHeight;
+        Pump(.3);
+        Shot(w, "editor-small");
+        for (int i = 0; i < 40; i++) if (a.FrameCount > 1) Click(w, "Delete frame");
+        Check("the last frame cannot be deleted", a.FrameCount == 1);
+        ((TextBox)w.FindName("NameBox")).Text = "Animația mea";
+        Call(w, "CommitName");
+        w.Close();
+
+        var again = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
+        again.Show();
+        var kept = ((ListBox)again.FindName("AnimationList")).SelectedItem as Animation;
+        Check("a fresh copy of the settings keeps the language", new Store(folder).LoadSettings().Language == "en");
+        Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));
+        again.Close();
+    }
+
+    static void Language(Window w, string which)
+    {
+        ((RadioButton)w.FindName(which + "Button")).IsChecked = true;
+        Pump(.2);
+    }
+
+    static IEnumerable<string> Buttons(Window w) => Find(w).Where(b => b.IsVisible).Select(b => b.Content as string ?? "");
+
+    static void Languages(Window w, ListBox effects, string folder)
+    {
+        static bool RomanianIn(IEnumerable<string> texts) => texts.Any(t => t != "Română" && t.IndexOfAny("ăâîșțĂÂÎȘȚ".ToCharArray()) >= 0);
+        var popup = (Popup)w.FindName("SettingsPopup");
+        var panel = (FrameworkElement)w.FindName("SettingsPanel");
+        Call(w, "ShowSettings");
+        popup.IsOpen = true;
+        Pump(.2);
+
+        var picked = effects.SelectedItem;
+        foreach (var e in KeyEffect.CreateAll().Select(e => e.Id).ToList())
+        {
+            effects.SelectedItem = effects.Items.Cast<KeyEffect>().Single(x => x.Id == e);
+            Pump(.02);
+            if (RomanianIn(Texts(w)) || RomanianIn(Texts(panel))) Check($"English window with {e} has no Romanian text", false);
+        }
+        Check("the app starts in English", Buttons(w).Contains("Settings") && Texts(effects).Contains("Christmas wave"));
+
+        effects.SelectedItem = picked;
+        var english = Texts(w).Concat(Texts(panel)).ToList();
+        Language(w, "Romanian");
+        var romanian = Texts(w).Concat(Texts(panel)).ToList();
+        var same = romanian.Where(t => t.Any(char.IsLetter) && t.Length > 1 && english.Contains(t)).Distinct().ToList();
+        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "English" or "Română"));
+        Check("the chosen effect stays", effects.SelectedItem == picked && ((TextBlock)w.FindName("EffectTitle")).Text == "Urme de taste");
+        Shot(w, "main-ro");
+        Picture((FrameworkElement)panel.Parent, w.Background, "settings-ro");
+        Check("effect names differ between effects in Romanian too", KeyEffect.CreateAll().DistinctBy(e => e.Name).Count() == KeyEffect.CreateAll().Length);
+        Call(w, "SaveNow");
+        Check("the language is saved", new Store(folder).LoadSettings().Language == "ro");
+
+        Language(w, "English");
+        Check("and back", Texts(w).Concat(Texts(panel)).SequenceEqual(english));
+        popup.IsOpen = false;
+    }
+
+    /// <summary>Trying out an effect means pressing keys with the window open; none of them may operate the window.</summary>
+    static void TypingLeavesTheEffectAlone(Window w, ListBox effects)
+    {
+        var keyboard = System.Windows.Input.Keyboard.PrimaryDevice;
+        var board = (UIElement)w.FindName("Board");
+        var trails = effects.Items.Cast<KeyEffect>().Single(e => e.Id == "trails");
+        effects.SelectedItem = trails;
+        Pump(.1);
+
+        effects.RaiseEvent(new System.Windows.Input.TextCompositionEventArgs(keyboard, new System.Windows.Input.TextComposition(System.Windows.Input.InputManager.Current, effects, "f"))
+            { RoutedEvent = System.Windows.Input.TextCompositionManager.TextInputEvent });
+        Pump(.1);
+        Check("typing a letter in the list does not change the effect", effects.SelectedItem == trails);
+
+        foreach (var clicked in new[] { effects, (UIElement)w.FindName("LiveButton"), (UIElement)w.FindName("SpeedSlider") })
+        {
+            clicked.Focus();
+            clicked.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseUpEvent });
+            Pump(.1);
+            Check($"after a mouse click on {((FrameworkElement)clicked).Name} the keys go to the board", System.Windows.Input.FocusManager.GetFocusedElement(w) == board);
+        }
+
+        bool Swallowed(System.Windows.Input.Key key)
+        {
+            var e = new System.Windows.Input.KeyEventArgs(keyboard, PresentationSource.FromVisual(w)!, 0, key) { RoutedEvent = UIElement.PreviewKeyDownEvent };
+            board.RaiseEvent(e);
+            return e.Handled;
+        }
+        Check("arrows, Space, Enter and letters do nothing to the window", new[] { System.Windows.Input.Key.Down, System.Windows.Input.Key.Left, System.Windows.Input.Key.Space,
+            System.Windows.Input.Key.Enter, System.Windows.Input.Key.V, System.Windows.Input.Key.Home }.All(Swallowed));
+        Check("Tab still moves through the window", !Swallowed(System.Windows.Input.Key.Tab));
+        Check("the effect is still the chosen one", effects.SelectedItem == trails);
+    }
+
+    static void RealKeyboard(double seconds)
+    {
+        using var live = new Mutex(false, "PrismKeysLive", out bool first);
+        if (!first || Process.GetProcessesByName("OemDrv").Length > 0) { Check("nothing else is using the keyboard", false); return; }
+        var player = new Player(new ChristmasWave()) { Live = true };
+        player.Start();
+        var clock = Stopwatch.StartNew();
+        int sending = 0, looks = 0;
+        while (clock.Elapsed.TotalSeconds < seconds)
+        {
+            Thread.Sleep(50);
+            if (clock.Elapsed.TotalSeconds < 1) continue;
+            looks++;
+            if (player.Link == LinkState.Sending) sending++;
+        }
+        Console.WriteLine($"     frames sent {player.FramesSent}, {player.FramesSent / seconds:0.0} per second, link ok in {sending}/{looks} looks");
+        Check("the keyboard accepted the animation throughout", looks > 0 && sending == looks);
+        player.Dispose();
+    }
+
+    // ---- helpers
+
+    static void Call(object target, string method, params object?[] args)
+    {
+        target.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);
+        Pump(.01);
+    }
+
+    static void Click(Window w, string caption)
+    {
+        var b = Find(w).First(b => b.Content as string == caption && b.IsVisible);
+        if (!b.IsEnabled) { Check($"button '{caption}' is enabled", false); return; }
+        b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.01);
+    }
+
+    static IEnumerable<Button> Find(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button b) yield return b;
+            foreach (var inner in Find(child)) yield return inner;
+        }
+    }
+
+    static IEnumerable<string> Texts(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock t) yield return t.Text;
+            foreach (var inner in Texts(child)) yield return inner;
+        }
+    }
+
+    static void Pump(double seconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(seconds) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    static void Shot(Window w, string name) => Picture((FrameworkElement)w.Content, w.Background, name);
+
+    static void Picture(FrameworkElement root, Brush background, string name)
+    {
+        var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        var back = new DrawingVisual();
+        using (var dc = back.RenderOpen()) dc.DrawRectangle(background, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+        bitmap.Render(back);
+        bitmap.Render(root);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(output, name + ".png"));
+        png.Save(file);
+    }
+}
