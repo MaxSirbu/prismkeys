@@ -25,17 +25,12 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Getting started
 
-You need Windows 10 or 11 (64-bit) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) to build it.
+You need Windows 10 or 11 (64-bit).
 
-```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1
-```
-
-This creates `dist\PrismKeys.exe`, a single file that runs without installing .NET. Use `-Destination <folder>` to put it somewhere else.
-
-1. Connect the keyboard with its cable.
-2. Close the Aula software completely, including its icon next to the clock.
-3. Open PrismKeys, choose an effect and press **Start on keyboard**.
+1. Download `PrismKeys.exe` from the [latest release](https://github.com/MaxSirbu/prismkeys/releases/latest). There is nothing to install. The file is not signed, so Windows may show a warning the first time you open it.
+2. Connect the keyboard with its cable.
+3. Close the Aula software completely, including its icon next to the clock.
+4. Open PrismKeys, choose an effect and press **Start on keyboard**.
 
 The animation plays while PrismKeys is running. When it stops, the keyboard goes back to its own effect.
 
@@ -46,6 +41,12 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 - Animations and settings are in `Documents\PrismKeys`.
 
 ## For developers
+
+To build the app yourself you need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). This creates `dist\PrismKeys.exe`, a single file that runs without installing .NET; `-Destination <folder>` puts it somewhere else.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
 
 | Path | What it is |
 |---|---|
