@@ -186,25 +186,34 @@ public sealed class HeatMap : ReactiveEffect
     }
 }
 
-public sealed class Lightning : ReactiveEffect
+public class Lightning : ReactiveEffect
 {
     static readonly int[][] Rows = Keys.All.Select((k, i) => (k.Y, i)).GroupBy(p => p.Y, p => p.i).OrderBy(g => g.Key).Select(g => g.ToArray()).ToArray();
 
     readonly Random random = new();
     readonly double[] bolt = new double[Keys.Count];
+    double flash;
 
     public override string Id => "lightning";
     public override string Name => Lang.T("Lightning", "Fulger");
-    public override string About => Lang.T("A bolt of lightning strikes every key you press, out of a dark sky.",
-        "Un fulger lovește fiecare tastă apăsată, pe un cer întunecat.") + Privacy;
+    public override string About => Lang.T("A bolt of lightning strikes every key you press, and the whole sky flashes.",
+        "Un fulger lovește fiecare tastă apăsată, iar tot cerul se luminează.") + Privacy;
     public override (string, Rgb)[] ColorSlots => new[]
-        { (Lang.T("Lightning", "Fulger"), new Rgb(190, 215, 255)), (Lang.T("Sky", "Cer"), new Rgb(1, 0, 8)) };
+        { (Lang.T("Lightning", "Fulger"), new Rgb(190, 215, 255)), (Lang.T("Sky", "Cer"), new Rgb(5, 0, 30)) };
 
-    protected override void Clear() => Array.Clear(bolt);
+    /// <summary>How much of the flash reaches the sky, how bright a bolt starts, how fast it fades.</summary>
+    protected virtual (double Flash, double Strength, double Fade) Storm => (.2, 1.7, 3.2);
+
+    protected override void Clear()
+    {
+        Array.Clear(bolt);
+        flash = 0;
+    }
 
     /// <summary>Walks back from the key to the farther edge, one row at a time, wandering sideways.</summary>
     protected override void Pressed(int key, double time)
     {
+        flash = 1;
         bolt[key] = 1;
         int row = Array.FindIndex(Rows, r => r.Contains(key)), step = row < Rows.Length / 2 ? 1 : -1;
         double x = Keys.All[key].CenterX;
@@ -220,13 +229,28 @@ public sealed class Lightning : ReactiveEffect
 
     protected override void Draw(double time, double dt, Span<Rgb> keys)
     {
+        var storm = Storm;
         for (int i = 0; i < keys.Length; i++)
         {
             double flicker = .75 + .25 * Noise.Hash(i, (int)(time * 25));
-            keys[i] = Rgb.Lerp(Colors[1], Colors[0], Math.Min(1, bolt[i] * 2) * flicker);
-            bolt[i] *= Math.Exp(-dt * 4);
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], Math.Max(Math.Min(1, bolt[i] * storm.Strength) * flicker, flash * storm.Flash));
+            bolt[i] *= Math.Exp(-dt * storm.Fade);
         }
+        flash *= Math.Exp(-dt * 7);
     }
+}
+
+/// <summary>The same storm at night: the sky stays just bright enough to make out the keys.</summary>
+public sealed class DarkLightning : Lightning
+{
+    public override string Id => "lightning-dark";
+    public override string Name => Lang.T("Dark lightning", "Fulger în întuneric");
+    public override string About => Lang.T("Lightning over a barely lit keyboard, so the bolts stand out.",
+        "Fulgere peste o tastatură abia luminată, ca să iasă bine în evidență.") + Privacy;
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Lightning", "Fulger"), new Rgb(190, 215, 255)), (Lang.T("Sky", "Cer"), new Rgb(3, 3, 6)) };
+
+    protected override (double Flash, double Strength, double Fade) Storm => (0, 2, 4);
 }
 
 public sealed class Sparks : ReactiveEffect

@@ -39,5 +39,13 @@ public readonly record struct Rgb(byte R, byte G, byte B)
         return true;
     }
 
+    /// <summary>Scale for the keyboard's brightness: what is lit stays lit, however faintly, until the level is 0.</summary>
+    public Rgb Dim(double level)
+    {
+        if (level <= 0) return Black;
+        var c = Scale(level);
+        return new(Math.Max(c.R, Math.Min(R, (byte)1)), Math.Max(c.G, Math.Min(G, (byte)1)), Math.Max(c.B, Math.Min(B, (byte)1)));
+    }
+
     public static Rgb Parse(string s) => TryParse(s, out var c) ? c : throw new FormatException($"Bad color: {s}");
 }

@@ -100,7 +100,7 @@ static class Program
             for (int f = 0; f < 6; f++) e.Render(80 + f / 30.0, keys);
             Check($"{e.Name}: one key press is visible", !before.SequenceEqual(keys));
         }
-        var storm = new Lightning();
+        var storm = new DarkLightning();
         storm.Render(0, keys);
         for (int f = 1; f < 60; f++)
         {
@@ -108,6 +108,8 @@ static class Program
             storm.Render(f / 30.0, keys);
         }
         Check("fast typing leaves the sky between lightning bolts dark", keys.Count(c => c == storm.Colors[1]) > 30 && keys[Keys.IndexOf("G")].R > 120);
+        Check("a barely lit sky stays lit at low brightness, and goes out at 0%", new[] { .01, .1, .4 }.All(l => storm.Colors[1].Dim(l) is { R: > 0, G: > 0, B: > 0 })
+            && storm.Colors[1].Dim(0).IsBlack && Rgb.Black.Dim(.4).IsBlack && new Rgb(200, 0, 100).Dim(.5) == new Rgb(200, 0, 100).Scale(.5));
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();

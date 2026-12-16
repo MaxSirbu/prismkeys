@@ -103,7 +103,7 @@ public sealed class Player : IDisposable
                         try
                         {
                             double level = Brightness;
-                            if (level < 1) for (int i = 0; i < colors.Length; i++) colors[i] = colors[i].Scale(level);
+                            if (level < 1) for (int i = 0; i < colors.Length; i++) colors[i] = colors[i].Dim(level);
                             device.Send(colors);
                             Link = LinkState.Sending;
                             FramesSent++;
