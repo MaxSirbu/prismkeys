@@ -122,6 +122,16 @@ static class Program
             if (f > 75) late += spread / 15;
         }
         Check($"waves can still be followed three seconds after a key press (contrast {early:0} -> {late:0})", late > early * .4);
+        var love = new Love();
+        love.Render(0, keys);
+        int jump = 0;
+        for (int f = 1; f < 900; f++)
+        {
+            var was = keys.ToArray();
+            love.Render(f / 30.0, keys);
+            for (int i = 0; i < keys.Length; i++) jump = Math.Max(jump, Math.Abs(keys[i].G - was[i].G));
+        }
+        Check($"hearts glide: no key changes by more than {jump} of 255 between frames", jump < 35);
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();
@@ -447,7 +457,7 @@ static class Program
         Language(w, "Romanian");
         var romanian = Texts(w).Concat(Texts(panel)).ToList();
         var same = romanian.Where(t => t.Any(char.IsLetter) && t.Length > 1 && english.Contains(t)).Distinct().ToList();
-        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "English" or "Română"));
+        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "English" or "Română"));
         Check("the chosen effect stays", effects.SelectedItem == picked && ((TextBlock)w.FindName("EffectTitle")).Text == "Urme de taste");
         Shot(w, "main-ro");
         Picture((FrameworkElement)panel.Parent, w.Background, "settings-ro");

@@ -425,3 +425,72 @@ public sealed class TwinWaves : KeyEffect
         }
     }
 }
+
+public sealed class Love : SteppedEffect
+{
+    const int Slices = 16; // horizontal slices per key row
+    const double Height = 4.6;
+
+    readonly Random random = new();
+    readonly List<(double Size, double X, double Top, double Speed, double Sway)> hearts = new();
+    double next, lastX;
+    bool big;
+
+    public override string Id => "love";
+    public override string Name => "Love";
+    public override string About => Lang.T("Red hearts float up over a white background.", "Inimioare roșii se ridică pe un fundal alb.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Hearts", "Inimi"), new Rgb(255, 0, 20)), (Lang.T("Background", "Fundal"), new Rgb(255, 255, 255)) };
+
+    protected override void Restart()
+    {
+        hearts.Clear();
+        lastX = 4;
+        hearts.Add((1, lastX, 1, 1.5, 0)); // one is already there when the effect starts
+        big = true;
+        next = .5;
+    }
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        for (int h = hearts.Count - 1; h >= 0; h--)
+        {
+            var heart = hearts[h];
+            heart.Top -= heart.Speed * dt;
+            if (heart.Top < -Height * heart.Size) hearts.RemoveAt(h); else hearts[h] = heart;
+        }
+        for (next -= dt; next <= 0; next += 1.5 + random.NextDouble() * .5)
+        {
+            lastX = 2.2 + (lastX - 2.2 + 4.8 + random.NextDouble() * 2) % 11.6; // well away from the one before
+            big = !big || random.Next(3) == 0;
+            hearts.Add((big ? 1 : .72, lastX, Keys.Height, 1.3 + random.NextDouble() * .4, random.NextDouble() * 6.3));
+        }
+
+        // Each key takes on exactly as much red as the heart covers of it at this moment, which is what makes the hearts glide
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double red = 0;
+            foreach (var heart in hearts) red += Covered(Keys.All[i], heart.Size, heart.X + .3 * Math.Sin(time * 1.1 + heart.Sway), heart.Top);
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], red);
+        }
+    }
+
+    /// <summary>How much of the key a heart covers, from 0 to 1.</summary>
+    static double Covered(LedKey k, double size, double x, double top)
+    {
+        if (k.Y + 1 < top || k.Y > top + Height * size || k.X + k.W < x - 2.5 * size || k.X > x + 2.5 * size) return 0;
+        double Overlap(double from, double to) => Math.Max(0, Math.Min(to, k.X + k.W) - Math.Max(from, k.X));
+        double sum = 0;
+        for (int n = 0; n < Slices; n++)
+        {
+            double y = (k.Y + (n + .5) / Slices - top) / size;
+            if (y < 0 || y > Height) continue;
+            // Half a heart, in keys from its middle: a rounded lobe, full width, then down to the point.
+            // The notch is deeper than one row, so it shows wherever the heart is between two rows.
+            double outer = size * (y < 1.2 ? 1.9 + .5 * Math.Sqrt(1 - Math.Pow(1 - y / 1.2, 2)) : y < 1.9 ? 2.4 : 2.4 * (Height - y) / (Height - 1.9));
+            double inner = y < 1.5 ? size * (1 - .5 * y / 1.5) : 0;
+            sum += Overlap(x - outer, x - inner) + Overlap(x + inner, x + outer);
+        }
+        return sum / (Slices * k.W);
+    }
+}
