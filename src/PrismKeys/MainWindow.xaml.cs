@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     readonly Settings settings;
     readonly Player player;
     readonly KeyEffect[] effects = KeyEffect.CreateAll();
+    readonly List<string> order; // effect ids as listed, without regard to favorites
+    readonly ListDrag drag;
     readonly ObservableCollection<Animation> animations;
     readonly Rgb[] shown = new Rgb[Keys.Count];
     readonly DispatcherTimer screenTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
@@ -60,10 +62,12 @@ public partial class MainWindow : Window
         }
 
         settings.Favorites ??= new();
+        order = CompleteOrder(settings.Order);
         foreach (var e in effects) e.Favorite = settings.Favorites.Contains(e.Id);
         var listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create((a, b) => ListPlace(a).CompareTo(ListPlace(b))) };
         listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.Group)));
         EffectList.ItemsSource = listed;
+        drag = new(EffectList, DragLayer, EffectClicked, MoveEffect);
         AnimationList.ItemsSource = animations;
         foreach (var hex in PaletteColors)
         {
@@ -163,7 +167,36 @@ public partial class MainWindow : Window
 
     // ---- favorites
 
-    (EffectGroup, int) ListPlace(KeyEffect e) => (e.Group, e.Favorite ? settings.Favorites.IndexOf(e.Id) : Array.IndexOf(effects, e));
+    (EffectGroup, int) ListPlace(KeyEffect e) => (e.Group, e.Favorite ? settings.Favorites.IndexOf(e.Id) : order.IndexOf(e.Id));
+
+    /// <summary>The saved order, with effects it does not know yet placed after the one they usually follow.</summary>
+    List<string> CompleteOrder(List<string>? saved)
+    {
+        var ids = effects.Select(e => e.Id).ToList();
+        var all = (saved ?? new()).Where(ids.Contains).Distinct().ToList();
+        for (int i = 0; i < ids.Count; i++)
+            if (!all.Contains(ids[i])) all.Insert(i == 0 ? 0 : all.IndexOf(ids[i - 1]) + 1, ids[i]);
+        return all;
+    }
+
+    void EffectClicked(object item)
+    {
+        (EffectList.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem)?.Focus(); // leaves the name box, which saves the name
+        EffectList.SelectedItem = item;
+    }
+
+    void MoveEffect(object item, object neighbour, bool after)
+    {
+        var (moved, next) = ((KeyEffect)item, (KeyEffect)neighbour);
+        var ids = moved.Favorite ? settings.Favorites : order;
+        ids.Remove(moved.Id);
+        ids.Insert(ids.IndexOf(next.Id) + (after ? 1 : 0), moved.Id);
+        if (!moved.Favorite) settings.Order = order;
+        SortEffects();
+        QueueSave();
+    }
+
+    void SortEffects() => ((System.Windows.Data.ListCollectionView)EffectList.ItemsSource).Refresh(); // Items.Refresh() would redraw without sorting again
 
     void StarClicked(object s, RoutedEventArgs e)
     {
@@ -171,7 +204,7 @@ public partial class MainWindow : Window
         starred.Favorite = !starred.Favorite;
         settings.Favorites.Remove(starred.Id);
         if (starred.Favorite) settings.Favorites.Add(starred.Id);
-        ((System.Windows.Data.ListCollectionView)EffectList.ItemsSource).Refresh(); // Items.Refresh() would redraw without sorting again
+        SortEffects();
         if (effect != null) TitleStar.IsChecked = effect.Favorite;
         QueueSave();
     }
@@ -721,6 +754,7 @@ public partial class MainWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        if (e.Key == System.Windows.Input.Key.Escape) drag.Cancel();
         if (animation != null && Keyboard.FocusedElement is not TextBox) EditorShortcut(e);
         if (e.Handled || e.OriginalSource != Board) return;
         // Someone is trying out the effect: only Tab and Alt combinations such as Alt+F4 still reach the window

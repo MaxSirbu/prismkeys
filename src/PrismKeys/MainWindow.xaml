@@ -76,6 +76,7 @@
               </DataTemplate.Triggers>
             </DataTemplate></ListBox.ItemTemplate>
           </ListBox>
+          <Canvas Grid.Row="1" x:Name="DragLayer" ClipToBounds="True" />
           <TextBlock Grid.Row="2" Text="{local:Tr 'My animations', 'Animațiile mele'}" Style="{StaticResource Section}" Margin="12,16,0,6" />
           <TextBlock Grid.Row="3" x:Name="NoAnimations" Margin="12,4,8,0" Style="{StaticResource Small}" TextWrapping="Wrap"
                      Text="{local:Tr 'Animations you draw appear here.', 'Aici apar animațiile desenate de tine.'}" />

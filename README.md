@@ -15,9 +15,11 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Features
 
-- **28 effects.** 17 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 11 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **29 effects.** 18 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 11 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
 - **Favorites.** Click the star next to an effect to keep it at the top of the list.
+- **Your own order.** Drag effects up or down in the list with the mouse.
 - **Your own animations.** Draw them frame by frame on a picture of the keyboard. Each one is a small `.json` file you can share.
 - **Runs in the tray**, and can start with Windows.
 - **English and Romanian.**
@@ -39,6 +41,7 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 
 - **It does not change the keyboard.** PrismKeys only asks for the model and sends live colors, which the keyboard does not store. It never touches the firmware.
 - **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere.
+- **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
 - Animations and settings are in `Documents\PrismKeys`.
 
 ## For developers

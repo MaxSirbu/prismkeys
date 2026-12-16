@@ -38,7 +38,7 @@ public abstract class KeyEffect : ILightSource
         {
             new ChristmasWave(), new TwinkleLights(), new Snow(), new Fireworks(),
             new RainbowWave(), new Vortex(), new Aurora(), new Plasma(), new TwinWaves(),
-            new Rain(), new Fire(), new Stars(), new Pulse(), new Heartbeat(), new Love(), new Scanner(), new Snake(),
+            new Rain(), new Fire(), new Stars(), new Pulse(), new Heartbeat(), new Love(), new Scanner(), new Snake(), new ScreenColors(),
             new Ripple(), new KeyTrails(), new Crossfire(), new Lightning(), new DarkLightning(), new Sparks(), new PaintSplash(),
             new Water(), new BlackHoles(), new HeatMap(), new Speedometer(),
         };

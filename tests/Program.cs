@@ -33,6 +33,7 @@ static class Program
 
         Layout();
         Effects();
+        Screen();
         Files(data);
         // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
@@ -62,10 +63,60 @@ static class Program
         Check($"{n} keys match the vendor's KB.ini {string.Join(" ", wrong)}", n == 80 && wrong.Count == 0);
     }
 
+    /// <summary>Screen colors gets a moving rainbow, so the checks neither depend on nor record what is really on the screen.</summary>
+    static KeyEffect[] WithTestScreen(KeyEffect[] effects)
+    {
+        int asked = 0;
+        effects.OfType<ScreenColors>().Single().Look = to =>
+        {
+            asked++;
+            for (int i = 0; i < Keys.Count; i++)
+            {
+                var c = Rgb.FromHue(Keys.All[i].CenterX / 16 + asked * .01);
+                (to[i * 3], to[i * 3 + 1], to[i * 3 + 2]) = (c.R / 255.0, c.G / 255.0, c.B / 255.0);
+            }
+        };
+        return effects;
+    }
+
+    static void Screen()
+    {
+        const int w = ScreenReader.Width, h = ScreenReader.Height;
+        var pixels = new byte[w * h * 4];
+        void Paint(Func<int, int, Rgb> color)
+        {
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) { var c = color(x, y); int at = (y * w + x) * 4; (pixels[at], pixels[at + 1], pixels[at + 2]) = (c.B, c.G, c.R); }
+        }
+        var colors = new double[Keys.Count * 3];
+        (double R, double G, double B) Key(string id) { int i = Keys.IndexOf(id) * 3; return (colors[i], colors[i + 1], colors[i + 2]); }
+
+        Paint((x, y) => x < w / 2 ? new(255, 0, 0) : y < h / 2 ? new(0, 255, 0) : new(0, 0, 255));
+        ScreenReader.Average(pixels, colors);
+        Check("screen: left red, top right green, bottom right blue", Key("A") == (1, 0, 0) && Key("Esc") == (1, 0, 0) && Key("Delete") == (0, 1, 0) && Key("Right") == (0, 0, 1));
+        Paint((_, _) => new(128, 128, 128));
+        ScreenReader.Average(pixels, colors);
+        Check("screen: gray stays gray", colors.Max() - colors.Min() < 1e-6 && colors[0] is > .2 and < .6);
+        Paint((_, _) => new(0, 0, 0));
+        ScreenReader.Average(pixels, colors);
+        Check("screen: black stays black", colors.All(c => c == 0));
+
+        var real = new ScreenReader();
+        var clock = Stopwatch.StartNew();
+        real.CopyLatest(colors);
+        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+        int news = 0;
+        while (clock.ElapsedMilliseconds < 3000) { real.CopyLatest(colors); if (colors.Any(c => c > 0)) news++; Thread.Sleep(33); }
+        double load = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds / 30;
+        Check($"the real screen can be read ({news} of about 90 looks had light), {load:0.0}% of one core", news > 60 && load < 30);
+        Thread.Sleep(900);
+        Check("reading stops when nobody asks", !real.Reading);
+    }
+
     static void Effects()
     {
         var keys = new Rgb[Keys.Count];
-        foreach (var e in KeyEffect.CreateAll())
+        foreach (var e in WithTestScreen(KeyEffect.CreateAll()))
         {
             var seen = new HashSet<Rgb>();
             var clock = Stopwatch.StartNew();
@@ -151,7 +202,7 @@ static class Program
     static void Sheet()
     {
         const double s = 15, cell = Keys_ * s + 14, row = 6.25 * s + 14;
-        var all = KeyEffect.CreateAll();
+        var all = WithTestScreen(KeyEffect.CreateAll());
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
@@ -268,6 +319,7 @@ static class Program
         var w = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
         w.Show();
         var effects = (ListBox)w.FindName("EffectList");
+        WithTestScreen(effects.Items.Cast<KeyEffect>().ToArray());
         foreach (KeyEffect e in effects.Items)
         {
             effects.SelectedItem = e;
@@ -285,6 +337,7 @@ static class Program
         TypingLeavesTheEffectAlone(w, effects);
         Languages(w, effects, folder);
         Favorites(w, effects, folder);
+        Reorder(w, effects, folder);
 
         var brightness = (Slider)w.FindName("BrightnessSlider");
         brightness.Value = 0;
@@ -360,6 +413,8 @@ static class Program
         var again = new MainWindow(new Store(folder)) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
         again.Show();
         var kept = ((ListBox)again.FindName("AnimationList")).SelectedItem as Animation;
+        var order = ((ListBox)again.FindName("EffectList")).Items.Cast<KeyEffect>().Select(e => e.Id).ToList();
+        Check("reopening keeps the order the effects were dragged into", order.IndexOf("fire") == order.IndexOf("christmas") - 1 && order.Count == KeyEffect.CreateAll().Length);
         Check("reopening keeps the favorites", ((ListBox)again.FindName("EffectList")).Items[0] is KeyEffect { Id: "snow", Favorite: true });
         Check("a fresh copy of the settings keeps the language", new Store(folder).LoadSettings().Language == "en");
         Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));
@@ -407,6 +462,63 @@ static class Program
         foreach (var id in new[] { "water", "fire", "speedometer" }) Star(id);
         Check("without favorites the list is as before", Listed() == before && Headings().Length == 2);
         Star("snow"); // kept for the reopening check
+        Call(w, "SaveNow");
+    }
+
+    static void Reorder(Window w, ListBox effects, string folder)
+    {
+        string Listed() => string.Join(",", effects.Items.Cast<KeyEffect>().Select(e => e.Id));
+        var drag = (ListDrag)typeof(MainWindow).GetField("drag", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        var layer = (Canvas)w.FindName("DragLayer");
+        ListBoxItem Row(string id) => (ListBoxItem)effects.ItemContainerGenerator.ContainerFromItem(effects.Items.Cast<KeyEffect>().Single(e => e.Id == id));
+        Point In(string id, double part) => Row(id).TranslatePoint(new Point(40, Row(id).ActualHeight * part), effects);
+        // the real steps of the mouse, without moving the real one
+        void Hold(string id) => Check($"{id} can be taken", drag.Press(All<TextBlock>(Row(id)).Last(), In(id, .5)));
+        void Drag(string id, string to, double part)
+        {
+            Hold(id);
+            drag.Move(In(to, part));
+            drag.Release();
+            Pump(.1);
+        }
+
+        ScrollTop(effects);
+        var playing = effects.SelectedItem;
+        Drag("fire", "christmas", .1);
+        Check("dragging puts an effect before another one", Listed().StartsWith("snow,fire,christmas"));
+        Check("dragging does not change what plays", effects.SelectedItem == playing);
+        Drag("fire", "bulbs", .9);
+        Check("dragging down puts it after", Listed().StartsWith("snow,christmas,bulbs,fire"));
+        var now = Listed();
+        Drag("fire", "fire", .9);
+        Check("dropping it where it was changes nothing", Listed() == now);
+        Hold("fire"); drag.Move(In("christmas", .1));
+        Check("while dragging, the name and the line are shown", drag.Dragging && layer.Children.Count == 2);
+        Pump(.1);
+        Shot(w, "dragging");
+        drag.Cancel();
+        Check("cancelling changes nothing and cleans up", Listed() == now && layer.Children.Count == 0 && Row("fire").Opacity == 1);
+        Hold("fire"); drag.Move(new Point(40, 5000)); drag.Release(); Pump(.1);
+        var groups = effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
+        Check("dragging past the heading stops at the end of its own group", ((KeyEffect)groups[1].Items[^1]).Id == "fire" && groups[2].Items.All(e => e is IKeyReactive));
+        Drag("fire", "christmas", .1);
+        var star = All<ToggleButton>(Row("fire")).First();
+        Check("pressing the star does not start a drag", !drag.Press(star, new Point()));
+        Hold("bulbs"); drag.Release(); Pump(.1);
+        Check("a press without moving picks the effect", ((KeyEffect)effects.SelectedItem).Id == "bulbs");
+
+        All<ToggleButton>(Row("christmas")).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(.1);
+        Check("a new favorite goes after the others", Listed().StartsWith("snow,christmas,fire"));
+        Drag("christmas", "snow", .1);
+        Call(w, "SaveNow");
+        Check("favorites can be dragged too, and are saved", Listed().StartsWith("christmas,snow,fire") && new Store(folder).LoadSettings().Favorites.SequenceEqual(new[] { "christmas", "snow" }));
+        All<ToggleButton>(Row("christmas")).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(.1);
+        Check("removed from favorites, it returns to its place", Listed().StartsWith("snow,fire,christmas,bulbs"));
+
+        // an order saved by a version that did not have every effect
+        var partial = (List<string>)w.GetType().GetMethod("CompleteOrder", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, new object[] { new List<string> { "water", "gone", "christmas", "water" } })!;
+        Check("effects new to a saved order go after their usual neighbour", partial.Count == effects.Items.Count && partial.Distinct().Count() == partial.Count
+            && partial[0] == "water" && partial.IndexOf("bulbs") == partial.IndexOf("christmas") + 1);
         Call(w, "SaveNow");
     }
 
