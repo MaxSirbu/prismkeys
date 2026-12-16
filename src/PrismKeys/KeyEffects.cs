@@ -425,7 +425,7 @@ public sealed class Water : ReactiveEffect
             for (int x = 0; x < W; x++)
             {
                 double dx = x * Cell - Keys.All[key].CenterX, dy = y * Cell - Keys.All[key].CenterY;
-                height[y, x] = Math.Clamp(height[y, x] + 2.4 * Math.Exp(-(dx * dx + dy * dy) / .8), -3, 3);
+                height[y, x] = Math.Clamp(height[y, x] + 2 * Math.Exp(-(dx * dx + dy * dy) / 1.4), -3, 3);
             }
     }
 
@@ -437,14 +437,15 @@ public sealed class Water : ReactiveEffect
             var k = Keys.All[i];
             int x = Math.Clamp((int)Math.Round(k.CenterX / Cell), 0, W - 1), y = Math.Clamp((int)Math.Round(k.CenterY / Cell), 0, H - 1);
             double swell = .05 * Math.Sin(k.CenterX * .7 + time * 1.3) + .05 * Math.Sin(k.CenterY * 1.1 - time * .9);
-            double level = .42 + swell + height[y, x] * 2.2;
+            // Small waves are drawn larger than they are, on dark water, so they can be followed until they die out
+            double level = .16 + swell + 1.9 * Math.Sign(height[y, x]) * Math.Pow(Math.Abs(height[y, x]), .55);
             keys[i] = level < 1 ? Rgb.Lerp(Colors[0], Colors[1], Math.Max(0, level)) : Rgb.Lerp(Colors[1], Colors[2], Math.Min(1, level - 1));
         }
     }
 
     void Flow()
     {
-        double pull = WaveSpeed * WaveSpeed / (Cell * Cell) * Tick, calm = Math.Exp(-Tick * 1.2);
+        double pull = WaveSpeed * WaveSpeed / (Cell * Cell) * Tick, calm = Math.Exp(-Tick * .7);
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
             {

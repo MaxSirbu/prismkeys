@@ -110,6 +110,18 @@ static class Program
         Check("fast typing leaves the sky between lightning bolts dark", keys.Count(c => c == storm.Colors[1]) > 30 && keys[Keys.IndexOf("G")].R > 120);
         Check("a barely lit sky stays lit at low brightness, and goes out at 0%", new[] { .01, .1, .4 }.All(l => storm.Colors[1].Dim(l) is { R: > 0, G: > 0, B: > 0 })
             && storm.Colors[1].Dim(0).IsBlack && Rgb.Black.Dim(.4).IsBlack && new Rgb(200, 0, 100).Dim(.5) == new Rgb(200, 0, 100).Scale(.5));
+        var pool = new Water();
+        pool.Render(0, keys);
+        pool.KeyPressed(Keys.IndexOf("G"));
+        double early = 0, late = 0;
+        for (int f = 1; f <= 90; f++)
+        {
+            pool.Render(f / 30.0, keys);
+            double mean = keys.Average(k => k.G), spread = Math.Sqrt(keys.Average(k => (k.G - mean) * (k.G - mean)));
+            if (f is > 15 and <= 30) early += spread / 15;
+            if (f > 75) late += spread / 15;
+        }
+        Check($"waves can still be followed three seconds after a key press (contrast {early:0} -> {late:0})", late > early * .4);
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();
