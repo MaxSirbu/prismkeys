@@ -58,6 +58,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Keys.cs` | Position and LED index of every key |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
 | `src/PrismKeys/KeyEffects.cs` | Effects that react to keys |
+| `src/PrismKeys/ScreenColors.cs`, `DesktopDuplication.cs` | The effect that follows the screen, and how it reads it |
 | `src/PrismKeys/Lang.cs` | Both languages: `Lang.T("English", "Română")` |
 | `tools/test_key.py` | Lights a single key, for diagnosis |
 
