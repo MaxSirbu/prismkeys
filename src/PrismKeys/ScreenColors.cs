@@ -22,9 +22,15 @@ public sealed class ScreenColors : SteppedEffect
     protected override void Step(double time, double dt, Span<Rgb> keys)
     {
         Look(target);
-        double follow = 1 - Math.Exp(-dt * 9);
-        for (int i = 0; i < shown.Length; i++) shown[i] += (target[i] - shown[i]) * follow;
-        for (int i = 0; i < keys.Length; i++) keys[i] = new(Byte(shown[i * 3]), Byte(shown[i * 3 + 1]), Byte(shown[i * 3 + 2]));
+        for (int i = 0; i < keys.Length; i++)
+        {
+            int at = i * 3;
+            double change = 0;
+            for (int c = at; c < at + 3; c++) change = Math.Max(change, Math.Abs(target[c] - shown[c]));
+            double follow = 1 - Math.Exp(-dt * Math.Min(22, 10 + 40 * change)); // a new scene glides in within about a tenth of a second; small flicker is smoothed more
+            for (int c = at; c < at + 3; c++) shown[c] += (target[c] - shown[c]) * follow;
+            keys[i] = new(Byte(shown[at]), Byte(shown[at + 1]), Byte(shown[at + 2]));
+        }
     }
 
     static byte Byte(double v) => (byte)Math.Round(Math.Clamp(v, 0, 1) * 255);
@@ -36,9 +42,8 @@ public sealed class ScreenColors : SteppedEffect
 /// </summary>
 sealed class ScreenReader
 {
-    /// <summary>20 pixels for every key unit, so keys line up with whole pixels.</summary>
-    internal const int Scale = 20, Width = (int)Keys.Width * Scale, Height = (int)(Keys.Height * Scale);
-    const int Pause = 24, GiveUpAfter = 500; // ms; reading itself waits for the screen, about 16 ms more
+    const int Pause = 24, CardPause = 15, GiveUpAfter = 500; // ms; the card is cheap enough to look at almost every picture
+    const int FirstRetry = 1000, LastRetry = 30000;
 
     public static readonly ScreenReader Shared = new();
 
@@ -48,6 +53,10 @@ sealed class ScreenReader
     readonly double[] latest = new double[Keys.Count * 3];
     long asked;
     bool reading;
+
+    /// <summary>Whether the last reading came from the graphics card. Tests can forbid that to check the other way.</summary>
+    internal bool Duplicating { get; private set; }
+    internal bool MayDuplicate = true;
 
     public void CopyLatest(double[] to)
     {
@@ -66,21 +75,41 @@ sealed class ScreenReader
     void Read()
     {
         var colors = new double[latest.Length];
-        var info = new BitmapInfo { Size = 40, Width = Width, Height = -Height, Planes = 1, Bits = 32 };
-        nint memory = CreateCompatibleDC(0), bitmap = CreateDIBSection(memory, ref info, 0, out nint bits, 0, 0), before = SelectObject(memory, bitmap);
-        SetStretchBltMode(memory, 3); // takes single pixels instead of blending all of them: much lighter, and plenty for an average
+        using var plain = new PlainScreen();
+        DesktopDuplication? card = null;
+        long tryCardAt = 0, retry = FirstRetry;
+        bool first = true;
         try
         {
             while (true)
             {
-                nint screen = GetDC(0);
-                bool ok = bits != 0 && StretchBlt(memory, 0, 0, Width, Height, screen, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0xCC0020);
-                GdiFlush();
-                ReleaseDC(0, screen);
-                if (ok) unsafe { Average(new ReadOnlySpan<byte>((void*)bits, Width * Height * 4), colors); }
+                if (card == null && MayDuplicate && Environment.TickCount64 >= tryCardAt)
+                {
+                    card = DesktopDuplication.Start();
+                    (tryCardAt, retry) = (Environment.TickCount64 + retry, Math.Min(retry * 2, LastRetry)); // used only if this one fails or is lost
+                }
+
+                bool fresh;
+                if (card == null || first) fresh = plain.Read(colors); // the card tells only about changes, so a still screen needs one plain reading
+                else
+                {
+                    var result = card.Read(100, colors);
+                    fresh = result == DesktopDuplication.Result.New;
+                    if (fresh) retry = FirstRetry;
+                    if (result == DesktopDuplication.Result.Lost)
+                    {
+                        card.Dispose();
+                        card = null;
+                        first = true;
+                        tryCardAt = Environment.TickCount64 + 200; // a game is switching the screen: try again soon, the plain way bridges it
+                    }
+                }
+                if (card != null) first = false;
+
                 lock (gate)
                 {
-                    if (ok) colors.CopyTo(latest, 0); // not ok while Windows shows its lock or permission screen: keep the last colours
+                    Duplicating = card != null;
+                    if (fresh) colors.CopyTo(latest, 0); // nothing fresh while Windows shows its lock or permission screen: keep the last colours
                     if (Environment.TickCount64 - asked > GiveUpAfter)
                     {
                         Array.Clear(latest);
@@ -88,31 +117,27 @@ sealed class ScreenReader
                         return;
                     }
                 }
-                Thread.Sleep(Pause);
+                if (card == null) Thread.Sleep(Pause); else if (fresh) Thread.Sleep(CardPause);
             }
         }
-        finally
-        {
-            SelectObject(memory, before);
-            DeleteObject(bitmap);
-            DeleteDC(memory);
-        }
+        finally { card?.Dispose(); }
     }
 
-    /// <summary>The colour of every key from a Width x Height picture with 4 bytes a pixel: blue, green, red, unused.</summary>
-    internal static void Average(ReadOnlySpan<byte> pixels, double[] colors)
+    /// <summary>The colour of every key from a picture with 4 bytes a pixel: blue, green, red, unused.</summary>
+    internal static void Average(ReadOnlySpan<byte> pixels, int width, int height, int stride, double[] colors)
     {
         for (int i = 0; i < Keys.Count; i++)
         {
             var k = Keys.All[i];
-            int left = (int)(k.X * Scale), right = (int)((k.X + k.W) * Scale), top = (int)(k.Y * Scale), bottom = top + Scale;
+            int left = (int)(k.X / Keys.Width * width), right = Math.Max(left + 1, (int)((k.X + k.W) / Keys.Width * width));
+            int top = (int)(k.Y / Keys.Height * height), bottom = Math.Max(top + 1, (int)((k.Y + 1) / Keys.Height * height));
             double r = 0, g = 0, b = 0;
             for (int y = top; y < bottom; y++)
             {
-                var row = pixels.Slice((y * Width + left) * 4, (right - left) * 4);
+                var row = pixels.Slice(y * stride + left * 4, (right - left) * 4);
                 for (int at = 0; at < row.Length; at += 4) (b, g, r) = (b + Light[row[at]], g + Light[row[at + 1]], r + Light[row[at + 2]]);
             }
-            int count = (right - left) * Scale;
+            int count = (right - left) * (bottom - top);
             (r, g, b) = (r / count, g / count, b / count);
             double gray = .3 * r + .59 * g + .11 * b;
             (colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) = (Vivid(r, gray), Vivid(g, gray), Vivid(b, gray));
@@ -121,6 +146,40 @@ sealed class ScreenReader
 
     /// <summary>Averages look washed out and keys have no black around them, so colours move away from gray; then from light to lamp level.</summary>
     static double Vivid(double v, double gray) => Math.Pow(Math.Clamp(gray + (v - gray) * 1.7, 0, 1), 1 / 1.4);
+}
+
+/// <summary>Reads the main screen the plain way, for when Desktop Duplication is not available. Does not see some full-screen games.</summary>
+sealed class PlainScreen : IDisposable
+{
+    internal const int Width = 320, Height = 125;
+
+    readonly nint memory, bitmap, before, bits;
+
+    public PlainScreen()
+    {
+        var info = new BitmapInfo { Size = 40, Width = Width, Height = -Height, Planes = 1, Bits = 32 };
+        memory = CreateCompatibleDC(0);
+        bitmap = CreateDIBSection(memory, ref info, 0, out bits, 0, 0);
+        before = SelectObject(memory, bitmap);
+        SetStretchBltMode(memory, 3); // takes single pixels instead of blending all of them: much lighter, and plenty for an average
+    }
+
+    public bool Read(double[] colors)
+    {
+        nint screen = GetDC(0);
+        bool ok = bits != 0 && StretchBlt(memory, 0, 0, Width, Height, screen, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0xCC0020);
+        GdiFlush();
+        ReleaseDC(0, screen);
+        if (ok) unsafe { ScreenReader.Average(new ReadOnlySpan<byte>((void*)bits, Width * Height * 4), Width, Height, Width * 4, colors); }
+        return ok;
+    }
+
+    public void Dispose()
+    {
+        SelectObject(memory, before);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct BitmapInfo { public int Size, Width, Height; public short Planes, Bits; public int Compression, ImageSize, PerMeterX, PerMeterY, Used, Important, Colors; }

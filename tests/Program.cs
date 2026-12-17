@@ -81,7 +81,7 @@ static class Program
 
     static void Screen()
     {
-        const int w = ScreenReader.Width, h = ScreenReader.Height;
+        const int w = PlainScreen.Width, h = PlainScreen.Height;
         var pixels = new byte[w * h * 4];
         void Paint(Func<int, int, Rgb> color)
         {
@@ -92,25 +92,45 @@ static class Program
         (double R, double G, double B) Key(string id) { int i = Keys.IndexOf(id) * 3; return (colors[i], colors[i + 1], colors[i + 2]); }
 
         Paint((x, y) => x < w / 2 ? new(255, 0, 0) : y < h / 2 ? new(0, 255, 0) : new(0, 0, 255));
-        ScreenReader.Average(pixels, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, colors);
         Check("screen: left red, top right green, bottom right blue", Key("A") == (1, 0, 0) && Key("Esc") == (1, 0, 0) && Key("Delete") == (0, 1, 0) && Key("Right") == (0, 0, 1));
         Paint((_, _) => new(128, 128, 128));
-        ScreenReader.Average(pixels, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, colors);
         Check("screen: gray stays gray", colors.Max() - colors.Min() < 1e-6 && colors[0] is > .2 and < .6);
         Paint((_, _) => new(0, 0, 0));
-        ScreenReader.Average(pixels, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, colors);
         Check("screen: black stays black", colors.All(c => c == 0));
 
-        var real = new ScreenReader();
-        var clock = Stopwatch.StartNew();
-        real.CopyLatest(colors);
-        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
-        int news = 0;
-        while (clock.ElapsedMilliseconds < 3000) { real.CopyLatest(colors); if (colors.Any(c => c > 0)) news++; Thread.Sleep(33); }
-        double load = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds / 30;
-        Check($"the real screen can be read ({news} of about 90 looks had light), {load:0.0}% of one core", news > 60 && load < 30);
-        Thread.Sleep(900);
-        Check("reading stops when nobody asks", !real.Reading);
+        // a new scene must glide onto the keys, but quickly; small flicker is softened
+        double level = 0;
+        var follower = new ScreenColors { Look = to => Array.Fill(to, level) };
+        var shown = new Rgb[Keys.Count];
+        double at = 0;
+        void Frames(int count) { for (int f = 0; f < count; f++) follower.Render(at += 1 / 30.0, shown); }
+        Frames(3);
+        level = .8;
+        var steps = new List<int>();
+        for (int f = 0; f < 5; f++) { Frames(1); steps.Add(shown[0].R); }
+        Check($"a new scene glides in over a few frames ({string.Join(", ", steps)} of 204)", steps[0] < 130 && steps[4] > 185 && steps.Zip(steps.Skip(1)).All(s => s.First < s.Second));
+        Frames(30);
+        int low = 255, high = 0;
+        for (int f = 0; f < 60; f++) { level = f % 2 == 0 ? .78 : .82; Frames(1); low = Math.Min(low, shown[0].R); high = Math.Max(high, shown[0].R); }
+        Check($"small flicker is softened (10 becomes {high - low})", high - low <= 6);
+
+        foreach (bool card in new[] { true, false })
+        {
+            var real = new ScreenReader { MayDuplicate = card };
+            var clock = Stopwatch.StartNew();
+            real.CopyLatest(colors);
+            var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+            int news = 0, looks = 0;
+            while (clock.ElapsedMilliseconds < 3000) { looks++; real.CopyLatest(colors); if (colors.Any(c => c > 0)) news++; Thread.Sleep(33); }
+            double load = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds / 30;
+            string way = real.Duplicating ? "the graphics card" : "the plain way";
+            Check($"the real screen can be read with {way} ({news} of {looks} looks had light), {load:0.0}% of one core", news > looks * .8 && load < 30 && (card || !real.Duplicating));
+            Thread.Sleep(900);
+            Check("reading stops when nobody asks", !real.Reading);
+        }
     }
 
     static void Effects()
