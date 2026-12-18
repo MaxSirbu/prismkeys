@@ -28,6 +28,12 @@ public partial class MainWindow : Window
     readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly Stack<(Rgb[][] Frames, int Selected)> undo = new();
+    readonly Previews previews = new();
+    readonly System.Windows.Data.ListCollectionView listed;
+
+    enum Page { Effects, Effect, Mine, Create, Settings }
+    Page page;
+    bool navigating;
 
     KeyEffect? effect;         // exactly one of effect / animation is set
     Animation? animation;
@@ -38,7 +44,6 @@ public partial class MainWindow : Window
     DateTime noticeUntil;
     Tray? tray;
     Mutex? liveLock;        // held while sending, so two programs never drive the keyboard at once
-    DateTime settingsClosed;
     bool finished;
 
     /// <summary>The user is done with the app, as opposed to just closing the window to the tray.</summary>
@@ -64,11 +69,13 @@ public partial class MainWindow : Window
         settings.Favorites ??= new();
         order = CompleteOrder(settings.Order);
         foreach (var e in effects) e.Favorite = settings.Favorites.Contains(e.Id);
-        var listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create((a, b) => ListPlace(a).CompareTo(ListPlace(b))) };
+        listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create((a, b) => ListPlace(a).CompareTo(ListPlace(b))), Filter = Shows };
         listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.Group)));
         EffectList.ItemsSource = listed;
         drag = new(EffectList, DragLayer, EffectClicked, MoveEffect);
         AnimationList.ItemsSource = animations;
+        KindAll.IsChecked = true;
+        ApplyView();
         foreach (var hex in PaletteColors)
         {
             var c = Rgb.Parse(hex);
@@ -85,6 +92,7 @@ public partial class MainWindow : Window
 
         if (animations.FirstOrDefault(a => AnimationKey(a) == settings.Selected) is { } mine) AnimationList.SelectedItem = mine;
         else EffectList.SelectedItem = effects.FirstOrDefault(e => e.Id == settings.Selected) ?? effects[0];
+        ShowPage(Page.Effects);
 
         Board.StrokeStarted += () => { if (animation != null) PushUndo(); };
         Board.KeyTouched += KeyTouched;
@@ -124,7 +132,7 @@ public partial class MainWindow : Window
 
     void EffectPicked(object s, SelectionChangedEventArgs e)
     {
-        if (EffectList.SelectedItem is not KeyEffect picked) return;
+        if (EffectList.SelectedItem is not KeyEffect picked || picked == effect && animation == null) return; // the same one, found again after filtering
         Remember(picked);
         AnimationList.SelectedItem = null;
         SaveNow();
@@ -135,7 +143,7 @@ public partial class MainWindow : Window
 
     void AnimationPicked(object s, SelectionChangedEventArgs e)
     {
-        if (AnimationList.SelectedItem is not Animation picked) return;
+        if (AnimationList.SelectedItem is not Animation picked || picked == animation) return;
         Remember(picked);
         EffectList.SelectedItem = null;
         SaveNow();
@@ -177,6 +185,143 @@ public partial class MainWindow : Window
         loading = false;
         settings.Selected = own ? AnimationKey(animation!) : effect!.Id;
         QueueSave();
+        ShowPage(page); // the editor or the effect, whichever now plays
+    }
+
+    // ---- the four places
+
+    void ShowPage(Page p)
+    {
+        if (p == Page.Effect && (effect == null || animation != null)) p = Page.Effects;
+        bool changed = p != page;
+        page = p;
+        previews.Leave();
+        bool editing = p == Page.Create && animation != null;
+        EffectsPage.Visibility = Shown(p == Page.Effects);
+        MinePage.Visibility = Shown(p == Page.Mine);
+        SettingsPage.Visibility = Shown(p == Page.Settings);
+        CreateStart.Visibility = Shown(p == Page.Create && !editing);
+        StagePage.Visibility = Shown(p == Page.Effect || editing);
+        navigating = true;
+        (p switch { Page.Effects or Page.Effect => NavEffects, Page.Mine => NavMine, Page.Create => NavCreate, _ => NavSettings }).IsChecked = true;
+        navigating = false;
+        if (!changed) return;
+        if (p == Page.Settings) ShowSettings();
+        if (p == Page.Effects)
+        {
+            RefreshCards(EffectList); // colours may have changed meanwhile
+            if (EffectList.SelectedItem != null) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => EffectList.ScrollIntoView(EffectList.SelectedItem));
+        }
+        if (p == Page.Mine) RefreshCards(AnimationList);
+        if (StagePage.Visibility == Visibility.Visible) UpdateScreen();
+    }
+
+    static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    void NavPicked(object s, RoutedEventArgs e)
+    {
+        if (navigating) return;
+        ShowPage(s == NavMine ? Page.Mine : s == NavCreate ? Page.Create : s == NavSettings ? Page.Settings : Page.Effects);
+    }
+
+    void BackClicked(object s, RoutedEventArgs e) => ShowPage(Page.Effects);
+
+    // ---- cards or list, search and filters
+
+    void ViewPicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.EffectView = s == EffectListButton || s == MineListButton ? "list" : "cards";
+        ApplyView();
+        QueueSave();
+    }
+
+    void ApplyView()
+    {
+        bool cards = settings.EffectView != "list", was = loading;
+        loading = true;
+        (cards ? EffectTilesButton : EffectListButton).IsChecked = true;
+        (cards ? MineTilesButton : MineListButton).IsChecked = true;
+        loading = was;
+        previews.Leave();
+        foreach (var (list, tile, row) in new[] { (EffectList, "EffectTile", "EffectRow"), (AnimationList, "MineTile", "MineRow") })
+        {
+            list.ItemTemplate = (DataTemplate)FindResource(cards ? tile : row);
+            list.ItemsPanel = (ItemsPanelTemplate)FindResource(cards ? "TwoPerRow" : "OnePerRow");
+            list.ItemContainerStyle = cards ? (Style)FindResource("TileWithPreview") : null; // null: the usual row
+        }
+        drag.CanReorder = !cards; // cards sit side by side; the list keeps dragging to reorder
+    }
+
+    bool Shows(object o)
+    {
+        if (o is not KeyEffect e) return false;
+        string wanted = SearchBox.Text.Trim();
+        var names = System.Globalization.CultureInfo.InvariantCulture.CompareInfo;
+        return (wanted.Length == 0 || names.IndexOf(e.Name, wanted, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0)
+            && (FavoritesOnly.IsChecked != true || e.Favorite)
+            && (KindSelf.IsChecked != true || e is not IKeyReactive)
+            && (KindKeys.IsChecked != true || e is IKeyReactive);
+    }
+
+    void SearchChanged(object s, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = Shown(SearchBox.Text.Length == 0);
+        FilterChanged(s, e);
+    }
+
+    void FilterChanged(object s, RoutedEventArgs e)
+    {
+        if (listed == null) return; // still being built
+        SortEffects();
+    }
+
+    void PreviewLoaded(object s, RoutedEventArgs e)
+    {
+        if (s is KeyboardView view && view.DataContext is { } item) view.Show(previews.Still(item));
+    }
+
+    void FramesLoaded(object s, RoutedEventArgs e)
+    {
+        if (s is TextBlock text && text.DataContext is Animation a) text.Text = FramesText(a);
+    }
+
+    static string FramesText(Animation a) => a.FrameCount == 1 ? Lang.T("1 frame", "1 cadru") : Lang.T($"{a.FrameCount} frames", $"{a.FrameCount} cadre");
+
+    /// <summary>Draws the stills and counts again, for what changed while another page was shown.</summary>
+    void RefreshCards(ListBox list)
+    {
+        foreach (var view in Inside<KeyboardView>(list)) if (view.DataContext is { } item) view.Show(previews.Still(item));
+        foreach (var text in Inside<TextBlock>(list)) if (text.DataContext is Animation a && text.Style == FindResource("Small")) text.Text = FramesText(a);
+    }
+
+    static IEnumerable<T> Inside<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t) yield return t;
+            foreach (var inner in Inside<T>(child)) yield return inner;
+        }
+    }
+
+    void TileEntered(object s, MouseEventArgs e)
+    {
+        if (s is ListBoxItem tile && Inside<KeyboardView>(tile).FirstOrDefault() is { } view) previews.Hover(view, tile.Content);
+    }
+
+    void TileLeft(object s, MouseEventArgs e) => previews.Leave((s as ListBoxItem)?.Content);
+
+    void EditClicked(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is not Animation a) return;
+        AnimationList.SelectedItem = a;
+        ShowPage(Page.Create);
+    }
+
+    void DeleteClicked(object s, RoutedEventArgs e)
+    {
+        if ((s as FrameworkElement)?.DataContext is Animation a && ConfirmDelete(a)) Delete(a);
     }
 
     // ---- favorites
@@ -197,6 +342,7 @@ public partial class MainWindow : Window
     {
         (EffectList.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem)?.Focus(); // leaves the name box, which saves the name
         EffectList.SelectedItem = item;
+        ShowPage(Page.Effect);
     }
 
     void MoveEffect(object item, object neighbour, bool after)
@@ -210,7 +356,14 @@ public partial class MainWindow : Window
         QueueSave();
     }
 
-    void SortEffects() => ((System.Windows.Data.ListCollectionView)EffectList.ItemsSource).Refresh(); // Items.Refresh() would redraw without sorting again
+    /// <summary>Sorts and filters again. Items.Refresh() would only redraw.</summary>
+    void SortEffects()
+    {
+        previews.Leave();
+        listed.Refresh();
+        if (effect != null && animation == null && EffectList.SelectedItem == null && listed.Contains(effect)) EffectList.SelectedItem = effect; // hidden by a filter, now back
+        NoEffects.Visibility = Shown(listed.IsEmpty);
+    }
 
     void StarClicked(object s, RoutedEventArgs e)
     {
@@ -451,6 +604,8 @@ public partial class MainWindow : Window
         var a = new Animation();
         store.Save(a);
         AddToList(a);
+        ShowPage(Page.Create);
+        UpdateLayout();
         NameBox.Focus();
         NameBox.SelectAll();
     });
@@ -521,12 +676,13 @@ public partial class MainWindow : Window
 
     void DeleteAnimation(object s, RoutedEventArgs e)
     {
-        if (animation is not { } a) return;
-        if (MessageBox.Show(this, Lang.T($"Delete the animation “{a.Name}”? Its file goes to the Recycle Bin.",
-                $"Ștergi animația „{a.Name}”? Fișierul ajunge în Coșul de reciclare."), "PrismKeys",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        Delete(a);
+        if (animation is { } a && ConfirmDelete(a)) Delete(a);
     }
+
+    bool ConfirmDelete(Animation a) =>
+        MessageBox.Show(this, Lang.T($"Delete the animation “{a.Name}”? Its file goes to the Recycle Bin.",
+            $"Ștergi animația „{a.Name}”? Fișierul ajunge în Coșul de reciclare."), "PrismKeys",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
 
     void Delete(Animation a)
     {
@@ -646,7 +802,6 @@ public partial class MainWindow : Window
         if (tray == null || finished || !settings.CloseToTray) return;
         e.Cancel = true;
         CommitName();
-        SettingsPopup.IsOpen = false;
         Hide();
         ShowPreview(false);
         if (!settings.TrayExplained)
@@ -679,15 +834,6 @@ public partial class MainWindow : Window
         tray?.Dispose();
     }
 
-    void OpenSettings(object s, RoutedEventArgs e)
-    {
-        if (DateTime.Now - settingsClosed < TimeSpan.FromMilliseconds(250)) return; // this click just closed it
-        ShowSettings();
-        SettingsPopup.IsOpen = true;
-    }
-
-    void SettingsClosed(object? s, EventArgs e) => settingsClosed = DateTime.Now;
-
     void ShowSettings()
     {
         loading = true;
@@ -710,6 +856,8 @@ public partial class MainWindow : Window
         Lang.Current.Romanian = s == RomanianButton; // texts written in XAML follow by themselves
         settings.Language = Lang.Current.Romanian ? "ro" : "en";
         EffectList.Items.Refresh();
+        SortEffects(); // names in the other language may match the search differently
+        RefreshCards(AnimationList);
         ShowPanels();
         ShowSettings(); // the note under the brightness keys is written here, not in XAML
         if (animation != null) ShowPlayButton();
@@ -864,7 +1012,7 @@ public partial class MainWindow : Window
     {
         if (WindowState == WindowState.Minimized) return;
         player.CopyShown(shown);
-        Board.Show(shown);
+        if (StagePage.Visibility == Visibility.Visible) Board.Show(shown);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -880,13 +1028,28 @@ public partial class MainWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (e.Key == System.Windows.Input.Key.Escape) drag.Cancel();
-        if (animation != null && Keyboard.FocusedElement is not TextBox) EditorShortcut(e);
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            if (!drag.Dragging && page == Page.Effect) { ShowPage(Page.Effects); e.Handled = true; }
+            drag.Cancel();
+        }
+        if (e.Key == System.Windows.Input.Key.Enter && page == Page.Effects && EffectList.IsKeyboardFocusWithin && EffectList.SelectedItem != null)
+        {
+            ShowPage(Page.Effect);
+            e.Handled = true;
+        }
+        if (page == Page.Create && animation != null && Keyboard.FocusedElement is not TextBox) EditorShortcut(e);
         if (e.Handled || e.OriginalSource != Board) return;
         // Someone is trying out the effect: only Tab and Alt combinations such as Alt+F4 still reach the window
         bool menuKey = e.Key == System.Windows.Input.Key.System
             && e.SystemKey is System.Windows.Input.Key.F10 or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt;
         e.Handled = menuKey || e.Key is not (System.Windows.Input.Key.Tab or System.Windows.Input.Key.System);
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (e.ChangedButton == MouseButton.XButton1 && page == Page.Effect) ShowPage(Page.Effects); // the mouse's back button
     }
 
     /// <summary>After a click the keys go to the board, so arrows, Space or Enter do not work the thing just clicked.</summary>
@@ -895,7 +1058,7 @@ public partial class MainWindow : Window
         base.OnPreviewMouseUp(e);
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (SettingsPopup.IsOpen || NameBox.IsKeyboardFocused || FocusManager.GetFocusedElement(this) is TextBox || Timeline.IsKeyboardFocusWithin) return;
+            if (StagePage.Visibility != Visibility.Visible || FocusManager.GetFocusedElement(this) is TextBox || Timeline.IsKeyboardFocusWithin) return;
             Board.Focus();
         });
     }

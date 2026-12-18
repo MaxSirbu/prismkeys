@@ -56,6 +56,9 @@ sealed class ListDrag
 
     public bool Dragging { get; private set; }
 
+    /// <summary>When off, a press is only ever a click: for the cards, which sit side by side.</summary>
+    public bool CanReorder { get; set; } = true;
+
     internal bool Press(DependencyObject? source, Point point)
     {
         for (var d = source; d != null && d != list; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
@@ -74,7 +77,7 @@ sealed class ListDrag
         at = point;
         if (!Dragging)
         {
-            if (Math.Abs(point.Y - from.Y) < SystemParameters.MinimumVerticalDragDistance && Math.Abs(point.X - from.X) < SystemParameters.MinimumHorizontalDragDistance) return;
+            if (!CanReorder || Math.Abs(point.Y - from.Y) < SystemParameters.MinimumVerticalDragDistance && Math.Abs(point.X - from.X) < SystemParameters.MinimumHorizontalDragDistance) return;
             Dragging = true;
             if (Row(item) is { } row)
             {

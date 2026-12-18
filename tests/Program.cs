@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -449,6 +450,11 @@ static class Program
         w.Show();
         var effects = (ListBox)w.FindName("EffectList");
         WithTestScreen(effects.Items.Cast<KeyEffect>().ToArray());
+        Check("the window opens on Effects, as cards", PageOf(w) == "Effects" && ((FrameworkElement)w.FindName("EffectsPage")).IsVisible
+            && effects.ItemContainerStyle != null && new Settings().EffectView == "cards");
+        Shot(w, "effects");
+        Pages(w, effects);
+        Go(w, "Effect");
         foreach (KeyEffect e in effects.Items)
         {
             effects.SelectedItem = e;
@@ -457,6 +463,7 @@ static class Program
             Shot(w, "effect-" + e.Id);
         }
 
+        Go(w, "Effects");
         effects.ScrollIntoView(effects.Items.Cast<KeyEffect>().Last());
         Pump(.2);
         Shot(w, "list-end");
@@ -466,7 +473,15 @@ static class Program
         TypingLeavesTheEffectAlone(w, effects);
         Languages(w, effects, folder);
         Favorites(w, effects, folder);
+        ((RadioButton)w.FindName("EffectListButton")).IsChecked = true;
+        Pump(.2);
+        Call(w, "SaveNow");
+        Check("the list view lays effects one under another, and is saved", effects.ItemContainerStyle == null && new Store(folder).LoadSettings().EffectView == "list"
+            && ((RadioButton)w.FindName("MineListButton")).IsChecked == true);
+        Shot(w, "effects-list");
         Reorder(w, effects, folder);
+        ((RadioButton)w.FindName("EffectTilesButton")).IsChecked = true;
+        Pump(.2);
 
         var brightness = (Slider)w.FindName("BrightnessSlider");
         var lights = (Player)typeof(MainWindow).GetField("player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
@@ -507,18 +522,21 @@ static class Program
         reopened.Close();
         brightness.Value = 100;
 
-        Call(w, "ShowSettings");
-        var panel = (FrameworkElement)w.FindName("SettingsPanel");
-        ((System.Windows.Controls.Primitives.Popup)w.FindName("SettingsPopup")).IsOpen = true;
-        Pump(.3);
-        Picture((FrameworkElement)panel.Parent, w.Background, "settings");
-        ((System.Windows.Controls.Primitives.Popup)w.FindName("SettingsPopup")).IsOpen = false;
+        Go(w, "Settings");
+        Check("Settings is a page of its own", ((FrameworkElement)w.FindName("SettingsPanel")).IsVisible && ((RadioButton)w.FindName("NavSettings")).IsChecked == true);
+        Shot(w, "settings");
 
         var board = (KeyboardView)w.FindName("Board");
         Check("clicking a key's centre finds that key", Enumerable.Range(0, Keys.Count).All(i => board.KeyAt(board.PointOf(i)) == i));
         Check("clicking outside finds nothing", board.KeyAt(new Point(1, 1)) == -1);
 
+        Go(w, "Create");
+        Check("Create effect without an animation offers to make one", ((FrameworkElement)w.FindName("CreateStart")).IsVisible && !((FrameworkElement)w.FindName("StagePage")).IsVisible);
+        Shot(w, "create");
+        Go(w, "Mine");
+        Shot(w, "mine-empty");
         Click(w, "New animation");
+        Check("a new animation opens in Create effect", PageOf(w) == "Create" && ((FrameworkElement)w.FindName("NameRow")).IsVisible);
         var list = (ListBox)w.FindName("AnimationList");
         var a = (Animation)list.SelectedItem;
         var timeline = (ListBox)w.FindName("Timeline");
@@ -532,7 +550,7 @@ static class Program
         Click(w, "Duplicate frame");
         Call(w, "PushUndo"); Call(w, "KeyTouched", Keys.IndexOf("Q"), true);
         Check("frames are independent", a.FrameCount == 2 && !a.Frame(0)[Keys.IndexOf("Q")].IsBlack && a.Frame(1)[Keys.IndexOf("Q")].IsBlack);
-        Pump(.2);
+        Pump(2.6); // the brightness shown on the number keys has faded by now
         Shot(w, "editor");
         Call(w, "Undo", null, null);
         Check("undo brings the key back", !a.Frame(1)[Keys.IndexOf("Q")].IsBlack);
@@ -549,8 +567,13 @@ static class Program
         Pump(.2);
         var last = (ListBoxItem)timeline.SelectedItem;
         Check("the selected frame is fully visible", last.TransformToAncestor(timeline).Transform(new Point(last.ActualWidth, 0)).X <= timeline.ActualWidth + 1);
+        Go(w, "Mine");
         list.UpdateLayout();
-        Check("the list shows the animation's name", Texts(list).Contains(a.Name));
+        Check("My effects shows the animation, with its frame count", Texts(list).Contains(a.Name) && Texts(list).Contains($"{a.FrameCount} frames"));
+        Shot(w, "mine");
+        All<Button>(list).First(b => b.DataContext == a && AutomationProperties.GetName(b) == "Edit").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("Edit opens it in Create effect", PageOf(w) == "Create" && list.SelectedItem == a);
         Shot(w, "editor-many");
         Language(w, "Romanian");
         Check("the editor follows the language and keeps the animation", list.SelectedItem == a && Buttons(w).Contains("Cadru nou") && Buttons(w).Contains("Redă")
@@ -608,6 +631,97 @@ static class Program
         Pump(.1);
         Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));
         again.Close();
+    }
+
+    /// <summary>The four places, search, filters, cards and their moving pictures.</summary>
+    static void Pages(Window w, ListBox effects)
+    {
+        List<KeyEffect> Listed() => effects.Items.Cast<KeyEffect>().ToList();
+        var search = (TextBox)w.FindName("SearchBox");
+        var none = (FrameworkElement)w.FindName("NoEffects");
+
+        foreach (var (nav, page) in new[] { ("NavMine", "MinePage"), ("NavCreate", "CreateStart"), ("NavSettings", "SettingsPage"), ("NavEffects", "EffectsPage") })
+        {
+            ((RadioButton)w.FindName(nav)).IsChecked = true;
+            Pump(.1);
+            var shown = new[] { "EffectsPage", "MinePage", "CreateStart", "SettingsPage", "StagePage" }.Where(n => ((FrameworkElement)w.FindName(n)).IsVisible).ToList();
+            Check($"{nav} shows {page} alone", shown.SequenceEqual(new[] { page }));
+        }
+
+        search.Text = "wave";
+        Pump(.1);
+        Check($"search finds by name ({string.Join(", ", Listed().Select(e => e.Name))})", Listed().Count >= 3 && Listed().All(e => e.Name.Contains("wave", StringComparison.OrdinalIgnoreCase)) && !none.IsVisible);
+        search.Text = "SNOW";
+        Pump(.1);
+        Check("search ignores capitals", Listed().Select(e => e.Id).SequenceEqual(new[] { "snow" }));
+        search.Text = "zzz";
+        Pump(.1);
+        Check("nothing found says so", Listed().Count == 0 && none.IsVisible);
+        Shot(w, "effects-none");
+        search.Text = "";
+        Pump(.1);
+        Check("clearing the search shows them all again, still playing the same", Listed().Count == KeyEffect.CreateAll().Length && effects.SelectedItem != null && !none.IsVisible);
+
+        var playing = effects.SelectedItem;
+        ((RadioButton)w.FindName("KindKeys")).IsChecked = true;
+        Pump(.1);
+        Check("the filter can show only effects that react to keys", Listed().Count > 5 && Listed().All(e => e is IKeyReactive));
+        ((RadioButton)w.FindName("KindSelf")).IsChecked = true;
+        Pump(.1);
+        Check("or only those that play by themselves", Listed().Count > 5 && Listed().All(e => e is not IKeyReactive));
+        var favorites = (ToggleButton)w.FindName("FavoritesOnly");
+        favorites.IsChecked = true;
+        favorites.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("Favorites alone, with none chosen yet, shows none", Listed().Count == 0 && none.IsVisible);
+        favorites.IsChecked = false;
+        favorites.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((RadioButton)w.FindName("KindAll")).IsChecked = true;
+        Pump(.1);
+        Check("after the filters the playing effect is still chosen", effects.SelectedItem == playing && Listed().Count == KeyEffect.CreateAll().Length);
+
+        // cards: two to a row, each with a still, and the one under the mouse moves
+        ScrollTop(effects);
+        var tiles = Listed().Take(3).Select(e => (ListBoxItem)effects.ItemContainerGenerator.ContainerFromItem(e)).ToList();
+        Point At(ListBoxItem t) => t.TranslatePoint(new Point(), effects);
+        Check("cards are two to a row", Math.Abs(At(tiles[0]).Y - At(tiles[1]).Y) < 1 && At(tiles[1]).X > At(tiles[0]).X + 100 && At(tiles[2]).Y > At(tiles[0]).Y + 100);
+        var previews = (Previews)typeof(MainWindow).GetField("previews", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        var dark = KeyEffect.CreateAll().Where(e => previews.Still(e).All(c => c.IsBlack)).Select(e => e.Id).ToList();
+        Check($"every effect has a lit still ({string.Join(", ", dark)})", dark.Count == 0);
+        Rgb[] Drawn(KeyboardView v) => (Rgb[])((Rgb[])typeof(KeyboardView).GetField("colors", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(v)!).Clone();
+        var card = tiles[0];
+        var view = All<KeyboardView>(card).Single();
+        var still = Drawn(view);
+        Check("a card shows its still", still.SequenceEqual(previews.Still(card.Content)));
+        card.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+        var seen = new List<Rgb[]>();
+        for (int i = 0; i < 6; i++) { Pump(.1); seen.Add(Drawn(view)); }
+        Check("under the mouse it moves", seen.Select(f => string.Join(",", f)).Distinct().Count() >= 4);
+        var other = All<KeyboardView>(tiles[1]).Single();
+        Check("the others stay still", Drawn(other).SequenceEqual(previews.Still(tiles[1].Content)));
+        card.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseLeaveEvent });
+        Pump(.1);
+        Check("and when the mouse leaves, it is still again", Drawn(view).SequenceEqual(still));
+
+        // a click on a card plays it and opens its page; Back and Esc return
+        var drag = (ListDrag)typeof(MainWindow).GetField("drag", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        var second = (KeyEffect)tiles[1].Content;
+        drag.Press(All<TextBlock>(tiles[1]).Last(), tiles[1].TranslatePoint(new Point(40, 40), effects));
+        drag.Move(tiles[1].TranslatePoint(new Point(40, 300), effects));
+        Check("cards cannot be dragged", !drag.Dragging);
+        drag.Release();
+        Pump(.1);
+        Check("a click on a card plays it and opens its page", effects.SelectedItem == second && PageOf(w) == "Effect" && ((TextBlock)w.FindName("EffectTitle")).Text == second.Name
+            && ((FrameworkElement)w.FindName("BackButton")).IsVisible && ((RadioButton)w.FindName("NavEffects")).IsChecked == true);
+        Shot(w, "effect-page");
+        ((Button)w.FindName("BackButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("Back returns to all effects", PageOf(w) == "Effects" && effects.SelectedItem == second);
+        Go(w, "Effect");
+        var esc = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(w)!, 0, System.Windows.Input.Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent };
+        ((UIElement)w.FindName("Board")).RaiseEvent(esc);
+        Pump(.1);
+        Check("so does Esc", PageOf(w) == "Effects");
     }
 
     static void Favorites(Window w, ListBox effects, string folder)
@@ -738,11 +852,9 @@ static class Program
     static void Languages(Window w, ListBox effects, string folder)
     {
         static bool RomanianIn(IEnumerable<string> texts) => texts.Any(t => t != "Română" && t.IndexOfAny("ăâîșțĂÂÎȘȚ".ToCharArray()) >= 0);
-        var popup = (Popup)w.FindName("SettingsPopup");
         var panel = (FrameworkElement)w.FindName("SettingsPanel");
         Call(w, "ShowSettings");
-        popup.IsOpen = true;
-        Pump(.2);
+        Go(w, "Effect");
 
         var picked = effects.SelectedItem;
         foreach (var e in KeyEffect.CreateAll().Select(e => e.Id).ToList())
@@ -751,7 +863,7 @@ static class Program
             Pump(.02);
             if (RomanianIn(Texts(w)) || RomanianIn(Texts(panel))) Check($"English window with {e} has no Romanian text", false);
         }
-        Check("the app starts in English", Buttons(w).Contains("Settings") && Texts(effects).Contains("Christmas wave"));
+        Check("the app starts in English", Texts(w).Contains("Settings") && Texts(w).Contains("My effects") && Texts(effects).Contains("Christmas wave"));
 
         effects.SelectedItem = picked;
         var english = Texts(w).Concat(Texts(panel)).ToList();
@@ -761,14 +873,18 @@ static class Program
         Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "English" or "Română"));
         Check("the chosen effect stays", effects.SelectedItem == picked && ((TextBlock)w.FindName("EffectTitle")).Text == "Urme de taste");
         Shot(w, "main-ro");
-        Picture((FrameworkElement)panel.Parent, w.Background, "settings-ro");
+        Go(w, "Effects");
+        Shot(w, "effects-ro");
+        Go(w, "Settings");
+        Shot(w, "settings-ro");
+        Go(w, "Effect");
         Check("effect names differ between effects in Romanian too", KeyEffect.CreateAll().DistinctBy(e => e.Name).Count() == KeyEffect.CreateAll().Length);
         Call(w, "SaveNow");
         Check("the language is saved", new Store(folder).LoadSettings().Language == "ro");
 
         Language(w, "English");
         Check("and back", Texts(w).Concat(Texts(panel)).SequenceEqual(english));
-        popup.IsOpen = false;
+        Go(w, "Effects");
     }
 
     /// <summary>Trying out an effect means pressing keys with the window open; none of them may operate the window.</summary>
@@ -778,14 +894,14 @@ static class Program
         var board = (UIElement)w.FindName("Board");
         var trails = effects.Items.Cast<KeyEffect>().Single(e => e.Id == "trails");
         effects.SelectedItem = trails;
-        Pump(.1);
+        Go(w, "Effect");
 
         effects.RaiseEvent(new System.Windows.Input.TextCompositionEventArgs(keyboard, new System.Windows.Input.TextComposition(System.Windows.Input.InputManager.Current, effects, "f"))
             { RoutedEvent = System.Windows.Input.TextCompositionManager.TextInputEvent });
         Pump(.1);
         Check("typing a letter in the list does not change the effect", effects.SelectedItem == trails);
 
-        foreach (var clicked in new[] { effects, (UIElement)w.FindName("LiveButton"), (UIElement)w.FindName("SpeedSlider") })
+        foreach (var clicked in new[] { (UIElement)w.FindName("BackButton"), (UIElement)w.FindName("LiveButton"), (UIElement)w.FindName("SpeedSlider") })
         {
             clicked.Focus();
             clicked.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
@@ -861,6 +977,16 @@ static class Program
             foreach (var inner in Texts(child)) yield return inner;
         }
     }
+
+    /// <summary>Shows one of the window's places: Effects, Effect, Mine, Create or Settings.</summary>
+    static void Go(Window w, string page)
+    {
+        var type = typeof(MainWindow).GetNestedType("Page", BindingFlags.NonPublic)!;
+        typeof(MainWindow).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, new[] { Enum.Parse(type, page) });
+        Pump(.15);
+    }
+
+    static string PageOf(Window w) => typeof(MainWindow).GetField("page", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!.ToString()!;
 
     static void Pump(double seconds)
     {

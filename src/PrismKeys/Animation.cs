@@ -32,13 +32,18 @@ public sealed class Animation : ILightSource
 
     public int FrameAt(double time) { lock (gate) return (int)(time * 1000 / FrameMs) % frames.Count; }
 
-    public void Render(double time, Span<Rgb> keys)
+    public void Render(double time, Span<Rgb> keys) => Render(time, keys, HeldFrame);
+
+    /// <summary>Plays it through, whatever frame the editor holds.</summary>
+    public void Play(double time, Span<Rgb> keys) => Render(time, keys, null);
+
+    void Render(double time, Span<Rgb> keys, int? hold)
     {
         Rgb[] now, next;
         double part = 0;
         lock (gate)
         {
-            if (HeldFrame is int held) now = next = frames[Math.Clamp(held, 0, frames.Count - 1)];
+            if (hold is int held) now = next = frames[Math.Clamp(held, 0, frames.Count - 1)];
             else
             {
                 double position = time * 1000 / FrameMs % frames.Count;
@@ -95,6 +100,7 @@ public sealed class Settings
     public bool StartInTray { get; set; } = true;
     public bool TrayExplained { get; set; }
     public bool ShowVolume { get; set; } = true;
+    public string EffectView { get; set; } = "cards"; // or "list"
     public bool BrightnessKeys { get; set; } = true; // Ctrl+Alt+Up and Down
     public List<string> Favorites { get; set; } = new(); // effect ids, in the order they are listed
     public List<string> Order { get; set; } = new(); // all effect ids once the user has moved one; empty means the usual order
