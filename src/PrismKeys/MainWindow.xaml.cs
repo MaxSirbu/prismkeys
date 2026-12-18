@@ -110,9 +110,22 @@ public partial class MainWindow : Window
 
     // ---- choosing what plays
 
+    /// <summary>What played before, latest last, so deleting an animation goes back to it.</summary>
+    readonly List<object> earlier = new();
+
+    void Remember(object picked)
+    {
+        if (((object?)effect ?? animation) is not { } current || current == picked) return;
+        earlier.Remove(picked);
+        earlier.Remove(current);
+        earlier.Add(current);
+        if (earlier.Count > 30) earlier.RemoveAt(0);
+    }
+
     void EffectPicked(object s, SelectionChangedEventArgs e)
     {
         if (EffectList.SelectedItem is not KeyEffect picked) return;
+        Remember(picked);
         AnimationList.SelectedItem = null;
         SaveNow();
         (effect, animation) = (picked, null);
@@ -123,6 +136,7 @@ public partial class MainWindow : Window
     void AnimationPicked(object s, SelectionChangedEventArgs e)
     {
         if (AnimationList.SelectedItem is not Animation picked) return;
+        Remember(picked);
         EffectList.SelectedItem = null;
         SaveNow();
         (effect, animation) = (null, picked);
@@ -511,11 +525,20 @@ public partial class MainWindow : Window
         if (MessageBox.Show(this, Lang.T($"Delete the animation “{a.Name}”? Its file goes to the Recycle Bin.",
                 $"Ștergi animația „{a.Name}”? Fișierul ajunge în Coșul de reciclare."), "PrismKeys",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Delete(a);
+    }
+
+    void Delete(Animation a)
+    {
         Try(Lang.T("Could not delete the animation", "Nu am putut șterge animația"), () =>
         {
             SaveNow(); // so the recycled file holds the latest drawing
             store.Delete(a);
-            EffectList.SelectedItem = effects[0];
+            earlier.Remove(a);
+            var back = earlier.LastOrDefault(x => x is KeyEffect || (x is Animation other && animations.Contains(other))); // what played before it
+            if (back is Animation mine) AnimationList.SelectedItem = mine;
+            else EffectList.SelectedItem = back as KeyEffect ?? effects[0];
+            earlier.Remove(a);
             animations.Remove(a);
             ShowEmptyHint();
         });
@@ -635,7 +658,7 @@ public partial class MainWindow : Window
         SaveNow();
     }
 
-    void Exit()
+    internal void Exit()
     {
         Finish();
         Exited?.Invoke();

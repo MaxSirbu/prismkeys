@@ -480,7 +480,11 @@ static class Program
         for (int i = 0; i < 8; i++) Call(w, "StepBrightness", 10);
         Check("and Ctrl+Alt+Up stops at 100%", brightness.Value == 100);
         Call(w, "SetBrightnessKeys", true);
-        Check("Windows gives the app Ctrl+Alt+Up and Down", (bool)typeof(MainWindow).GetField("brightnessKeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!);
+        bool got = (bool)typeof(MainWindow).GetField("brightnessKeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        bool installedRuns = Process.GetProcessesByName("PrismKeys").Length > 0; // the installed app may hold the keys meanwhile
+        Call(w, "ShowSettings");
+        Check(installedRuns ? $"Ctrl+Alt+Up and Down: {(got ? "given to the app" : "held by the PrismKeys already running, and the settings say so")}" : "Windows gives the app Ctrl+Alt+Up and Down",
+            got || installedRuns && ((TextBlock)w.FindName("BrightnessKeysNote")).Text.StartsWith("Another program"));
         Call(w, "SetBrightnessKeys", false);
         Call(w, "ShowSettings");
         var volumeBox = (CheckBox)w.FindName("ShowVolumeBox");
@@ -583,6 +587,23 @@ static class Program
         for (int i = 0; i < 30 && !((Button)again.FindName("ImportButton")).IsEnabled; i++) Pump(.1);
         Pump(.2);
         Check($"a broken GIF is reported, not fatal ({((TextBlock)again.FindName("StatusText")).Text})", importing.Items.Count == before + 1 && ((TextBlock)again.FindName("StatusText")).Text.StartsWith("Could not import"));
+        // Deleting goes back to what played before; these animations have no file, so nothing goes to the Recycle Bin
+        var effectList = (ListBox)again.FindName("EffectList");
+        var snake = effectList.Items.OfType<KeyEffect>().First(x => x.Id == "snake");
+        effectList.SelectedItem = snake;
+        var temp1 = new Animation { Name = "Temp 1" };
+        Call(again, "AddToList", temp1);
+        Call(again, "Delete", temp1);
+        Check("deleting a new animation goes back to the effect before it", effectList.SelectedItem == snake && importing.SelectedItem == null && !importing.Items.Contains(temp1));
+        importing.SelectedItem = kept;
+        var temp2 = new Animation { Name = "Temp 2" };
+        var temp3 = new Animation { Name = "Temp 3" };
+        Call(again, "AddToList", temp2);
+        Call(again, "AddToList", temp3);
+        Call(again, "Delete", temp3);
+        bool second = importing.SelectedItem == temp2;
+        Call(again, "Delete", temp2);
+        Check("and deleting one after another goes further back, to an animation too", second && importing.SelectedItem == kept && effectList.SelectedItem == null);
         importing.SelectedItem = kept;
         Pump(.1);
         Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));

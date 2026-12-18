@@ -7,7 +7,7 @@ namespace PrismKeys;
 public partial class App : Application
 {
     Mutex? single;
-    EventWaitHandle? openRequest;
+    EventWaitHandle? openRequest, exitRequest;
 
     /// <param name="e">
     /// --startup: started by Windows, so the lights go on by themselves.
@@ -24,6 +24,7 @@ public partial class App : Application
         string id = "PrismKeys" + (data == null ? "" : "-" + Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(data.ToLowerInvariant()))[^32..]);
         single = new Mutex(false, id, out bool first);
         openRequest = new EventWaitHandle(false, EventResetMode.AutoReset, id + "-open");
+        exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, id + "-exit"); // set by build.ps1 -Restart, to swap in a new version
         if (!first)
         {
             if (!byWindows)
@@ -51,6 +52,7 @@ public partial class App : Application
         SessionEnding += (_, _) => window.Finish();
         window.Begin(byWindows);
         ThreadPool.RegisterWaitForSingleObject(openRequest, (_, _) => Dispatcher.BeginInvoke(window.Open), null, Timeout.Infinite, false);
+        ThreadPool.RegisterWaitForSingleObject(exitRequest, (_, _) => Dispatcher.BeginInvoke(window.Exit), null, Timeout.Infinite, true);
     }
 
     [DllImport("user32")] static extern bool AllowSetForegroundWindow(int process);
