@@ -34,6 +34,7 @@ static class Program
         Layout();
         Effects();
         Screen();
+        Media(data);
         Sound();
         Bar();
         Files(data);
@@ -323,6 +324,46 @@ static class Program
 
     const double Keys_ = 16;
 
+    /// <summary>A GIF made here: left red and right blue, then green, then blue; each 30 by 10 pixels, wider than the keyboard.</summary>
+    static string TestGif(string folder)
+    {
+        var encoder = new GifBitmapEncoder();
+        foreach (var paint in new Func<int, Color>[] { x => x < 15 ? Colors.Red : Colors.Blue, _ => Colors.Lime, _ => Colors.Blue })
+        {
+            var pixels = new byte[30 * 10 * 4];
+            for (int y = 0; y < 10; y++)
+                for (int x = 0; x < 30; x++) { var c = paint(x); int at = (y * 30 + x) * 4; (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (c.B, c.G, c.R, 255); }
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(30, 10, 96, 96, PixelFormats.Bgra32, null, pixels, 30 * 4)));
+        }
+        var path = Path.Combine(Directory.CreateDirectory(folder).FullName, "Three colours.gif");
+        using (var file = File.Create(path)) encoder.Save(file);
+        return path;
+    }
+
+    static void Media(string data)
+    {
+        var gif = TestGif(Path.Combine(data, "media"));
+        var a = MediaImport.Load(gif);
+        Rgb Key(int frame, string id) => a.Frame(frame)[Keys.IndexOf(id)];
+        Check($"a GIF becomes an animation named after the file ({a.FrameCount} frames of {a.FrameMs} ms)", a.Name == "Three colours" && a.FrameCount == 3 && a.FrameMs == 100);
+        Check("its colours land on the right keys", Key(0, "A") == new Rgb(255, 0, 0) && Key(0, "Enter") == new Rgb(0, 0, 255) && Key(1, "G") == new Rgb(0, 255, 0) && Key(2, "Esc") == new Rgb(0, 0, 255));
+        Check("GIFs and videos are recognised by their ending", MediaImport.Handles("x.GIF") && MediaImport.Handles("a.mp4") && MediaImport.Handles("b.mkv") && !MediaImport.Handles("c.json"));
+
+        var fake = Path.Combine(data, "media", "not a video.mp4");
+        File.WriteAllText(fake, "hello");
+        try { MediaImport.Load(fake); Check("a file that is not a video is refused", false); }
+        catch (InvalidDataException e) { Check($"a file that is not a video is refused: {e.Message}", true); }
+
+        // A real video, when one is given: left half red and right half blue for two seconds, then all green
+        if (Environment.GetEnvironmentVariable("AULA_TEST_VIDEO") is { } video && File.Exists(video))
+        {
+            var v = MediaImport.Load(video);
+            Rgb At(double seconds, string id) => v.Frame(Math.Min(v.FrameCount - 1, (int)(seconds * 1000 / v.FrameMs)))[Keys.IndexOf(id)];
+            Check($"a video becomes an animation ({v.FrameCount} frames of {v.FrameMs} ms)", v.Smooth && v.FrameCount > 10
+                && At(.5, "A").R > 240 && At(.5, "Enter").B > 240 && At(3, "A").G > 220 && At(3, "A").R < 20);
+        }
+    }
+
     static void Files(string data)
     {
         var documents = Directory.CreateDirectory(Path.Combine(data, "documents")).FullName;
@@ -530,6 +571,20 @@ static class Program
         Check("reopening keeps the order the effects were dragged into", order.IndexOf("fire") == order.IndexOf("christmas") - 1 && order.Count == KeyEffect.CreateAll().Length);
         Check("reopening keeps the favorites", ((ListBox)again.FindName("EffectList")).Items[0] is KeyEffect { Id: "snow", Favorite: true });
         Check("a fresh copy of the settings keeps the language", new Store(folder).LoadSettings().Language == "en");
+        var importing = (ListBox)again.FindName("AnimationList");
+        int before = importing.Items.Count;
+        Call(again, "ImportMedia", TestGif(Path.Combine(data, "media2")));
+        for (int i = 0; i < 50 && importing.Items.Count == before; i++) Pump(.1);
+        Check("Import… takes a GIF, saves it and shows it", importing.Items.Count == before + 1 && importing.SelectedItem is Animation { Name: "Three colours", FrameCount: 3 }
+            && File.Exists(Path.Combine(folder, "Three colours.json")) && ((Button)again.FindName("ImportButton")).IsEnabled);
+        var bad = Path.Combine(data, "media2", "broken.gif");
+        File.WriteAllText(bad, "not a picture");
+        Call(again, "ImportMedia", bad);
+        for (int i = 0; i < 30 && !((Button)again.FindName("ImportButton")).IsEnabled; i++) Pump(.1);
+        Pump(.2);
+        Check($"a broken GIF is reported, not fatal ({((TextBlock)again.FindName("StatusText")).Text})", importing.Items.Count == before + 1 && ((TextBlock)again.FindName("StatusText")).Text.StartsWith("Could not import"));
+        importing.SelectedItem = kept;
+        Pump(.1);
         Check("reopening restores the last animation", kept?.Name == "Animația mea" && File.Exists(Path.Combine(folder, "Animația mea.json")));
         again.Close();
     }

@@ -443,12 +443,56 @@ public partial class MainWindow : Window
 
     void ImportAnimation(object s, RoutedEventArgs e)
     {
+        var videos = string.Join(";", MediaImport.Videos.Select(e => "*" + e));
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = Lang.T("PrismKeys animations", "Animații PrismKeys") + " (*.json)|*.json",
-            Title = Lang.T("Choose an animation", "Alege o animație"),
+            Filter = Lang.T("Animations, GIFs and videos", "Animații, GIF-uri și video") + $"|*.json;*.gif;{videos}"
+                + "|" + Lang.T("PrismKeys animations", "Animații PrismKeys") + " (*.json)|*.json|GIF (*.gif)|*.gif|"
+                + Lang.T("Videos", "Video") + $"|{videos}",
+            Title = Lang.T("Choose an animation, a GIF or a video", "Alege o animație, un GIF sau un video"),
         };
-        if (dialog.ShowDialog(this) == true) Try(Lang.T("Could not import", "Nu am putut importa"), () => AddToList(store.Import(dialog.FileName)));
+        if (dialog.ShowDialog(this) != true) return;
+        if (MediaImport.Handles(dialog.FileName)) ImportMedia(dialog.FileName);
+        else Try(Lang.T("Could not import", "Nu am putut importa"), () => AddToList(store.Import(dialog.FileName)));
+    }
+
+    bool importing;
+
+    /// <summary>A GIF or video becomes a new animation; a long video takes a few seconds, so the window stays usable meanwhile.</summary>
+    void ImportMedia(string file)
+    {
+        if (importing) return;
+        importing = true;
+        ImportButton.IsEnabled = false;
+        var label = System.Windows.Data.BindingOperations.GetBindingBase(ImportButton, ContentProperty); // follows the language
+        ImportButton.Content = Lang.T("Importing…", "Se importă…");
+        Task.Run(() =>
+        {
+            Animation? made = null;
+            string? problem = null;
+            try { made = MediaImport.Load(file); }
+            catch (Exception e) when (e is InvalidDataException or IOException or OutOfMemoryException or ArgumentException or NotSupportedException
+                                          or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or FileFormatException)
+            {
+                problem = e is InvalidDataException ? e.Message : Lang.T("the file is not a GIF or video it can read.", "fișierul nu e un GIF sau video pe care îl poate citi.");
+            }
+            Dispatcher.BeginInvoke(() =>
+            {
+                importing = false;
+                ImportButton.IsEnabled = true;
+                if (label != null) ImportButton.SetBinding(ContentProperty, label);
+                if (finished) return;
+                if (made != null)
+                    Try(Lang.T("Could not import", "Nu am putut importa"), () =>
+                    {
+                        store.Save(made);
+                        AddToList(made);
+                        Notify(Lang.T($"Imported: {made.FrameCount} frames.", $"Importat: {made.FrameCount} cadre."));
+                    });
+                else Notify(Lang.T("Could not import", "Nu am putut importa") + ": " + problem);
+                UpdateStatus();
+            });
+        });
     }
 
     void AddToList(Animation a)

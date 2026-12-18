@@ -50,6 +50,12 @@ public sealed class Animation : ILightSource
         for (int i = 0; i < keys.Length; i++) keys[i] = part == 0 ? now[i] : Rgb.Lerp(now[i], next[i], part);
     }
 
+    public static Animation FromFrames(List<Rgb[]> frames, int frameMs, bool smooth)
+    {
+        if (frames.Count is 0 or > MaxFrames) throw new ArgumentOutOfRangeException(nameof(frames));
+        return new Animation { frames = frames, FrameMs = frameMs, Smooth = smooth };
+    }
+
     // ---- files: { "name", "frameMs", "smooth", "frames": [ { "Esc": "#FF0000", ... } ] }, unlit keys are left out
 
     sealed record FileData(string? Name, int FrameMs, bool Smooth, List<Dictionary<string, string>?>? Frames);

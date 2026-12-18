@@ -24,6 +24,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 - **Favorites.** Click the star next to an effect to keep it at the top of the list.
 - **Your own order.** Drag effects up or down in the list with the mouse.
 - **Your own animations.** Draw them frame by frame on a picture of the keyboard. Each one is a small `.json` file you can share.
+- **From a GIF or a video.** Import… turns a GIF or a video (MP4, MOV, WMV, AVI, MKV) into an animation: each key takes the colour of its part of the picture.
 - **Runs in the tray**, and can start with Windows.
 - **English and Romanian.**
 
@@ -63,6 +64,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
 | `src/PrismKeys/KeyEffects.cs` | Effects that react to keys |
 | `src/PrismKeys/MusicEffects.cs`, `Sound.cs` | The music effects, and how they listen |
+| `src/PrismKeys/MediaImport.cs` | Turning a GIF or a video into an animation |
+| `src/PrismKeys/LevelBar.cs` | The volume and brightness shown on the number keys |
 | `src/PrismKeys/ScreenColors.cs`, `DesktopDuplication.cs` | The effect that follows the screen, and how it reads it |
 | `src/PrismKeys/Lang.cs` | Both languages: `Lang.T("English", "Română")` |
 | `tools/test_key.py` | Lights a single key, for diagnosis |
