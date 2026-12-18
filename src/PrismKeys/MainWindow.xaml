@@ -9,23 +9,29 @@
       <StackPanel>
         <local:KeyboardView x:Name="Preview" Height="170" IsHitTestVisible="False" Focusable="False" Loaded="PreviewLoaded" />
         <DockPanel Margin="2,10,0,0">
-          <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Star}" IsChecked="{Binding Favorite, Mode=OneWay}" Click="StarClicked" IsTabStop="False" Margin="0,-4,-4,-4" />
+          <Button x:Name="More" DockPanel.Dock="Right" Style="{StaticResource More}" Click="MoreClicked" Visibility="Hidden" Margin="0,-6,-8,-6" />
+          <TextBlock x:Name="Fav" DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="13" Text="&#xE735;" Foreground="{StaticResource Accent}" Margin="6,0,4,0"
+                     Visibility="Collapsed" ToolTip="{local:Tr 'Favorite', 'Favorit'}" />
           <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         </DockPanel>
         <TextBlock Text="{Binding About}" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" Margin="2,3,0,0" ToolTip="{Binding About}" />
       </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Favorite}" Value="True"><Setter TargetName="Fav" Property="Visibility" Value="Visible" /></DataTrigger>
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="More" Property="Visibility" Value="Visible" /></DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate x:Key="EffectRow">
       <DockPanel>
-        <ToggleButton x:Name="Star" DockPanel.Dock="Right" Style="{StaticResource Star}" IsChecked="{Binding Favorite, Mode=OneWay}" Click="StarClicked"
-                      IsTabStop="False" Margin="4,-4,-4,-4" Visibility="Hidden" />
+          <Button x:Name="More" DockPanel.Dock="Right" Style="{StaticResource More}" Click="MoreClicked" Visibility="Hidden" Margin="0,-6,-8,-6" />
+          <TextBlock x:Name="Fav" DockPanel.Dock="Right" Style="{StaticResource Icon}" FontSize="13" Text="&#xE735;" Foreground="{StaticResource Accent}" Margin="6,0,4,0"
+                     Visibility="Collapsed" ToolTip="{local:Tr 'Favorite', 'Favorit'}" />
         <TextBlock Text="{Binding Name}" Width="210" TextTrimming="CharacterEllipsis" />
         <TextBlock Text="{Binding About}" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" Margin="12,1,12,0" />
       </DockPanel>
       <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding Favorite}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
-        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
-        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="Star" Property="Visibility" Value="Visible" /></DataTrigger>
+        <DataTrigger Binding="{Binding Favorite}" Value="True"><Setter TargetName="Fav" Property="Visibility" Value="Visible" /></DataTrigger>
+        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter TargetName="More" Property="Visibility" Value="Visible" /></DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
 
@@ -167,6 +173,18 @@
             </GroupStyle></ListBox.GroupStyle>
         </ListBox>
         <Canvas x:Name="DragLayer" ClipToBounds="True" />
+        <Popup x:Name="EffectMenu" Placement="Custom" StaysOpen="False" AllowsTransparency="True">
+          <Border Background="{StaticResource Raised}" BorderBrush="#4A4E55" BorderThickness="1" CornerRadius="8" Padding="4">
+            <StackPanel MinWidth="200">
+              <Button x:Name="FavoriteMenuItem" Style="{StaticResource MenuButton}" Click="MenuFavorite">
+                <StackPanel Orientation="Horizontal"><TextBlock x:Name="FavoriteMenuIcon" Style="{StaticResource Icon}" FontSize="13" Width="26" /><TextBlock x:Name="FavoriteMenuText" /></StackPanel>
+              </Button>
+              <Button x:Name="EditMenuItem" Style="{StaticResource MenuButton}" Click="MenuEdit">
+                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" FontSize="13" Width="26" Text="&#xE70F;" /><TextBlock Text="{local:Tr 'Edit', 'Editează'}" /></StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Popup>
         <TextBlock x:Name="NoEffects" Text="{local:Tr 'No effect matches.', 'Niciun efect nu se potrivește.'}" Style="{StaticResource Small}" Margin="2,4,0,0" Visibility="Collapsed" />
       </Grid>
     </Grid>

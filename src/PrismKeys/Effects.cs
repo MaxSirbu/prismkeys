@@ -12,14 +12,20 @@ public interface IKeyReactive { void KeyPressed(int key); }
 
 public enum EffectGroup { PlayByThemselves, ReactToKeys }
 
-public abstract class KeyEffect : ILightSource
+public abstract class KeyEffect : ILightSource, System.ComponentModel.INotifyPropertyChanged
 {
     public abstract string Id { get; }
     public abstract string Name { get; }
     public abstract string About { get; }
     public virtual (string Label, Rgb Default)[] ColorSlots => Array.Empty<(string, Rgb)>();
 
-    public bool Favorite { get; set; }
+    bool favorite;
+    public bool Favorite
+    {
+        get => favorite;
+        set { if (favorite == value) return; favorite = value; PropertyChanged?.Invoke(this, new(nameof(Favorite))); } // the star on the card follows
+    }
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>The heading it is listed under, in this order.</summary>
     public EffectGroup Group => this is IKeyReactive ? EffectGroup.ReactToKeys : EffectGroup.PlayByThemselves;

@@ -713,12 +713,37 @@ static class Program
         Check("cards cannot be dragged", !drag.Dragging);
         drag.Release();
         Pump(.1);
-        Check("a click on a card plays it and opens its page", effects.SelectedItem == second && PageOf(w) == "Effect" && ((TextBlock)w.FindName("EffectTitle")).Text == second.Name
+        Check("a click on a card only plays it", effects.SelectedItem == second && PageOf(w) == "Effects");
+
+        // its ⋮ menu: shown with the mouse on the card, with Favorites and Edit
+        var more = All<Button>(tiles[1]).Single(b => b.Style == w.FindResource("More"));
+        var menu = (Popup)w.FindName("EffectMenu");
+        Check("the ⋮ is hidden while the mouse is elsewhere", more.Visibility == Visibility.Hidden);
+        more.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.2);
+        Check("⋮ opens the menu, offering to add to favorites", menu.IsOpen && ((TextBlock)w.FindName("FavoriteMenuText")).Text == "Add to favorites");
+        Picture((FrameworkElement)menu.Child, w.Background, "effect-menu");
+        ((Button)w.FindName("FavoriteMenuItem")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("Add to favorites marks it, with a star on the card", second.Favorite && !menu.IsOpen && All<TextBlock>(tiles[1]).Any(t => t.Text == "\uE735" && t.IsVisible));
+        Shot(w, "effects-favorite");
+        more.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("then the menu offers to remove it", ((TextBlock)w.FindName("FavoriteMenuText")).Text == "Remove from favorites");
+        ((Button)w.FindName("FavoriteMenuItem")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("and Remove takes the star away", !second.Favorite && !All<TextBlock>(tiles[1]).Any(t => t.Text == "\uE735" && t.IsVisible));
+        var third = (KeyEffect)tiles[2].Content;
+        All<Button>(tiles[2]).Single(b => b.Style == w.FindResource("More")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        ((Button)w.FindName("EditMenuItem")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check("Edit plays the effect and opens its page", effects.SelectedItem == third && PageOf(w) == "Effect" && ((TextBlock)w.FindName("EffectTitle")).Text == third.Name
             && ((FrameworkElement)w.FindName("BackButton")).IsVisible && ((RadioButton)w.FindName("NavEffects")).IsChecked == true);
         Shot(w, "effect-page");
         ((Button)w.FindName("BackButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(.1);
-        Check("Back returns to all effects", PageOf(w) == "Effects" && effects.SelectedItem == second);
+        Check("Back returns to all effects", PageOf(w) == "Effects" && effects.SelectedItem == third);
         Go(w, "Effect");
         var esc = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(w)!, 0, System.Windows.Input.Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent };
         ((UIElement)w.FindName("Board")).RaiseEvent(esc);
@@ -796,7 +821,9 @@ static class Program
             var item = Effect(id);
             effects.ScrollIntoView(item);
             Pump(.1);
-            All<ToggleButton>(effects).Single(b => b.DataContext == item).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            All<Button>(effects).Single(b => b.DataContext == item && b.Style == w.FindResource("More")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Pump(.05);
+            ((Button)w.FindName("FavoriteMenuItem")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump(.1);
         }
         var before = Listed();
@@ -879,8 +906,8 @@ static class Program
         var groups = effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
         Check("dragging past the heading stops at the end of its own group", ((KeyEffect)groups[0].Items[^1]).Id == "fire" && groups[1].Items.All(e => e is IKeyReactive));
         Drag("fire", "christmas", .1);
-        var star = All<ToggleButton>(Row("fire")).First();
-        Check("pressing the star does not start a drag", !drag.Press(star, new Point()));
+        var more = All<Button>(Row("fire")).First();
+        Check("pressing ⋮ does not start a drag", !drag.Press(more, new Point()));
         Hold("bulbs"); drag.Release(); Pump(.1);
         Check("a press without moving picks the effect", ((KeyEffect)effects.SelectedItem).Id == "bulbs");
 

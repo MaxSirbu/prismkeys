@@ -248,6 +248,31 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- The ⋮ on an effect, which opens its menu -->
+  <Style x:Key="More" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource Muted}" /><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" /><Setter Property="IsTabStop" Value="False" />
+    <Setter Property="ToolTip" Value="{local:Tr 'More', 'Mai mult'}" /><Setter Property="AutomationProperties.Name" Value="{local:Tr 'More', 'Mai mult'}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="B" Background="Transparent" CornerRadius="6">
+        <TextBlock Text="⋮" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-3,0,0" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource RaisedOver}" /><Setter Property="Foreground" Value="{StaticResource Text}" /></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- One action in a menu -->
+  <Style x:Key="MenuButton" TargetType="Button">
+    <Setter Property="Foreground" Value="{StaticResource Text}" /><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="B" Background="Transparent" CornerRadius="6" Padding="8,7,14,7"><ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" /></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource RaisedOver}" /></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <!-- A button that is only text until the mouse is on it -->
   <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
     <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{StaticResource Muted}" /><Setter Property="Padding" Value="8,5" />

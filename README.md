@@ -22,7 +22,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 - **Volume on the keys.** When the volume changes, for example with the knob, keys 1 to 0 show it for a moment.
 - **Brightness from anywhere.** Ctrl+Alt+↑ and ↓ change the keyboard brightness, even while the window is closed.
 - **Easy to find.** Search effects by name, show only your favorites, or only those that react to keys. See them as cards with a picture, which moves when the mouse is on it, or as a list.
-- **Favorites.** Click the star next to an effect; the Favorites filter then shows only those.
+- **One click plays an effect.** Its ⋮ menu, shown when the mouse is on it, adds it to your favorites or opens it to change its speed and colors. The Favorites filter shows only your favorites.
 - **Sorting.** In your own order, by name, recently used first or most used first.
 - **Your own order.** In the list view, drag effects up or down with the mouse.
 - **Your own animations.** Draw them frame by frame in Create effect; My effects keeps them. Each one is a small `.json` file you can share.

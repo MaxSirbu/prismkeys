@@ -410,8 +410,7 @@ public partial class MainWindow : Window
     void EffectClicked(object item)
     {
         (EffectList.ItemContainerGenerator.ContainerFromItem(item) as ListBoxItem)?.Focus(); // leaves the name box, which saves the name
-        EffectList.SelectedItem = item;
-        ShowPage(Page.Effect);
+        EffectList.SelectedItem = item; // only plays it; Edit in its ⋮ menu opens its page
     }
 
     void MoveEffect(object item, object neighbour, bool after)
@@ -433,15 +432,50 @@ public partial class MainWindow : Window
         NoEffects.Visibility = Shown(listed.IsEmpty);
     }
 
-    void StarClicked(object s, RoutedEventArgs e)
+    void StarClicked(object s, RoutedEventArgs e) { if (effect != null) ToggleFavorite(effect); }
+
+    void ToggleFavorite(KeyEffect starred)
     {
-        if ((s == TitleStar ? effect : (s as FrameworkElement)?.DataContext as KeyEffect) is not { } starred) return;
         starred.Favorite = !starred.Favorite;
         settings.Favorites.Remove(starred.Id);
         if (starred.Favorite) settings.Favorites.Add(starred.Id);
         if (FavoritesOnly.IsChecked == true) SortEffects(); // otherwise it stays where it is
         if (effect != null) TitleStar.IsChecked = effect.Favorite;
         QueueSave();
+    }
+
+    // ---- the ⋮ menu of an effect
+
+    KeyEffect? menuFor;
+
+    void MoreClicked(object s, RoutedEventArgs e)
+    {
+        if (s is FrameworkElement { DataContext: KeyEffect fx } button) OpenEffectMenu(fx, button);
+    }
+
+    void OpenEffectMenu(KeyEffect fx, UIElement at)
+    {
+        menuFor = fx;
+        FavoriteMenuText.Text = fx.Favorite ? Lang.T("Remove from favorites", "Scoate de la favorite") : Lang.T("Add to favorites", "Adaugă la favorite");
+        FavoriteMenuIcon.Text = fx.Favorite ? "\uE735" : "\uE734";
+        EffectMenu.PlacementTarget = at;
+        EffectMenu.CustomPopupPlacementCallback = (menu, target, _) => new[] { new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point(target.Width - menu.Width, target.Height + 4), System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) }; // under it, right edges lined up
+        EffectMenu.IsOpen = true;
+        FavoriteMenuItem.Focus();
+    }
+
+    void MenuFavorite(object s, RoutedEventArgs e)
+    {
+        EffectMenu.IsOpen = false;
+        if (menuFor != null) ToggleFavorite(menuFor);
+    }
+
+    void MenuEdit(object s, RoutedEventArgs e)
+    {
+        EffectMenu.IsOpen = false;
+        if (menuFor == null) return;
+        EffectList.SelectedItem = menuFor;
+        ShowPage(Page.Effect);
     }
 
     // ---- effect settings
@@ -1105,6 +1139,12 @@ public partial class MainWindow : Window
         if (e.Key == System.Windows.Input.Key.Enter && page == Page.Effects && EffectList.IsKeyboardFocusWithin && EffectList.SelectedItem != null)
         {
             ShowPage(Page.Effect);
+            e.Handled = true;
+        }
+        bool openMenu = e.Key == System.Windows.Input.Key.Apps || e.Key == System.Windows.Input.Key.System && e.SystemKey == System.Windows.Input.Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift;
+        if (openMenu && page == Page.Effects && EffectList.SelectedItem is KeyEffect chosen && EffectList.ItemContainerGenerator.ContainerFromItem(chosen) is ListBoxItem row)
+        {
+            OpenEffectMenu(chosen, Inside<Button>(row).FirstOrDefault() is { } more ? more : row); // the menu key opens it from the keyboard
             e.Handled = true;
         }
         if (page == Page.Create && animation != null && Keyboard.FocusedElement is not TextBox) EditorShortcut(e);
