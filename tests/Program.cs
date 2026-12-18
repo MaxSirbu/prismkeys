@@ -34,6 +34,7 @@ static class Program
         Layout();
         Effects();
         Screen();
+        Sound();
         Files(data);
         // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
@@ -67,6 +68,12 @@ static class Program
     static KeyEffect[] WithTestScreen(KeyEffect[] effects)
     {
         int asked = 0;
+        foreach (var music in effects.OfType<MusicEffect>())
+            music.Listen = to =>
+            {
+                asked++;
+                for (int b = 0; b < to.Length; b++) to[b] = (float)Math.Clamp(.55 + .45 * Math.Sin(b * .45 - asked * .2) - b * .012, 0, 1);
+            };
         effects.OfType<ScreenColors>().Single().Look = to =>
         {
             asked++;
@@ -77,6 +84,40 @@ static class Program
             }
         };
         return effects;
+    }
+
+    static void Sound()
+    {
+        const int rate = 48000, size = 2048;
+        var spectrum = new Spectrum(size);
+        var bands = new float[SoundReader.Bands];
+        int Loudest(double hz)
+        {
+            var tone = Enumerable.Range(0, size).Select(i => (float)(.3 * Math.Sin(2 * Math.PI * hz * i / rate))).ToArray();
+            spectrum.Analyze(tone, size, rate, bands);
+            return Array.IndexOf(bands, bands.Max());
+        }
+        int bass = Loudest(80), voice = Loudest(440), high = Loudest(6000);
+        Check($"a tone lights its own band: 80 Hz -> {bass}, 440 Hz -> {voice}, 6000 Hz -> {high}", bass is >= 3 and <= 4 && voice is >= 12 and <= 13 && high is >= 26 and <= 27);
+        Check("the band of a tone is full, far bands are empty", bands[high] > .95 && bands[2] == 0);
+        var quiet = new Spectrum(size);
+        for (int i = 0; i < 400; i++) quiet.Analyze(new float[size], size, rate, bands);
+        Check("silence lights nothing", bands.All(b => b == 0));
+        var softly = new Spectrum(size);
+        var soft = Enumerable.Range(0, size).Select(i => (float)(.003 * Math.Sin(2 * Math.PI * 440 * i / rate))).ToArray();
+        for (int i = 0; i < 400; i++) softly.Analyze(soft, size, rate, bands);
+        Check("a quiet song still fills its band after a while", bands.Max() > .95);
+
+        var reader = new SoundReader();
+        var heard = new float[SoundReader.Bands];
+        var clock = Stopwatch.StartNew();
+        reader.CopyLatest(heard);
+        var cpu = Process.GetCurrentProcess().TotalProcessorTime;
+        while (clock.ElapsedMilliseconds < 3000) { reader.CopyLatest(heard); Thread.Sleep(33); }
+        double load = (Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalMilliseconds / 30;
+        Check($"the sound going to the speakers can be listened to, {load:0.0}% of one core", reader.Heard && load < 15);
+        Thread.Sleep(900);
+        Check("listening stops when nobody asks", !reader.Listening);
     }
 
     static void Screen()

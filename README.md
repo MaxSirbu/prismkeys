@@ -15,7 +15,8 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Features
 
-- **29 effects.** 18 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 11 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **31 effects.** 20 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 11 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **Music.** Two effects follow the sound your computer plays: an Equalizer and a Music pulse.
 - **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
 - **Favorites.** Click the star next to an effect to keep it at the top of the list.
@@ -41,6 +42,7 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 
 - **It does not change the keyboard.** PrismKeys only asks for the model and sends live colors, which the keyboard does not store. It never touches the firmware.
 - **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere.
+- **And the sound.** The music effects listen to what goes to your speakers, never to the microphone, and only while they are playing. The sound is turned into levels and dropped at once.
 - **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
 - Animations and settings are in `Documents\PrismKeys`.
 
@@ -58,6 +60,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Keys.cs` | Position and LED index of every key |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
 | `src/PrismKeys/KeyEffects.cs` | Effects that react to keys |
+| `src/PrismKeys/MusicEffects.cs`, `Sound.cs` | The music effects, and how they listen |
 | `src/PrismKeys/ScreenColors.cs`, `DesktopDuplication.cs` | The effect that follows the screen, and how it reads it |
 | `src/PrismKeys/Lang.cs` | Both languages: `Lang.T("English", "Română")` |
 | `tools/test_key.py` | Lights a single key, for diagnosis |
