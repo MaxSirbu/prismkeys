@@ -19,6 +19,8 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 - **Music.** Two effects follow the sound your computer plays: an Equalizer and a Music pulse.
 - **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
+- **Volume on the keys.** When the volume changes, for example with the knob, keys 1 to 0 show it for a moment.
+- **Brightness from anywhere.** Ctrl+Alt+↑ and ↓ change the keyboard brightness, even while the window is closed.
 - **Favorites.** Click the star next to an effect to keep it at the top of the list.
 - **Your own order.** Drag effects up or down in the list with the mouse.
 - **Your own animations.** Draw them frame by frame on a picture of the keyboard. Each one is a small `.json` file you can share.

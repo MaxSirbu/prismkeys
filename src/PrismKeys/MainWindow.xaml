@@ -30,6 +30,11 @@
                 <Border Height="1" Background="#43474D" Margin="0,16" />
                 <CheckBox x:Name="CloseToTrayBox" Content="{local:Tr 'Keep running when I close the window', 'Când închid fereastra, rămâi în tray'}" Checked="CloseToTrayClicked" Unchecked="CloseToTrayClicked" />
                 <TextBlock Text="{local:Tr 'The animation goes on, with an icon next to the clock. To quit, right-click it, then Exit.', 'Animația continuă. Ieși de tot cu clic dreapta pe iconiță, apoi Ieșire.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="26,3,0,0" />
+                <Border Height="1" Background="#43474D" Margin="0,16" />
+                <CheckBox x:Name="ShowVolumeBox" Content="{local:Tr 'Show the volume on the keys', 'Arată volumul pe taste'}" Checked="ShowVolumeClicked" Unchecked="ShowVolumeClicked" />
+                <TextBlock Text="{local:Tr 'When it changes, keys 1 to 0 show it for a moment, each one 10%.', 'Când se schimbă, tastele 1–0 îl arată o clipă, fiecare câte 10%.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="26,3,0,12" />
+                <CheckBox x:Name="BrightnessKeysBox" Content="{local:Tr 'Ctrl+Alt+↑ and ↓ change the brightness', 'Ctrl+Alt+↑ și ↓ schimbă luminozitatea'}" Checked="BrightnessKeysClicked" Unchecked="BrightnessKeysClicked" />
+                <TextBlock x:Name="BrightnessKeysNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="26,3,0,0" />
               </StackPanel>
             </Border>
           </Popup>

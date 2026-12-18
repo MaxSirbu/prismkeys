@@ -19,6 +19,8 @@ public sealed class Player : IDisposable
     double time, speed = 1;
 
     public volatile float Brightness = 1;
+    public volatile bool ShowVolume = true;
+    readonly LevelBar bar = new();
     public LinkState Link { get; private set; }
     public int FramesSent { get; private set; }
 
@@ -43,6 +45,12 @@ public sealed class Player : IDisposable
         lock (gate) (source, speed, time) = (next, atSpeed, 0);
     }
 
+    /// <summary>Shows a level on the number keys for a moment, as the volume is shown.</summary>
+    public void ShowLevel(double level, Rgb color) => bar.Show(level, color, Seconds);
+
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    double Seconds => clock.Elapsed.TotalSeconds;
+
     /// <summary>The colours on screen: full strength, so dimming the keyboard does not hide the drawing.</summary>
     public void CopyShown(Rgb[] to) { lock (gate) shown.CopyTo(to, 0); }
 
@@ -50,7 +58,7 @@ public sealed class Player : IDisposable
     {
         timeBeginPeriod(1);
         Device? device = null;
-        var clock = Stopwatch.StartNew();
+        using var volume = new VolumeWatch();
         double last = 0, retryAt = 0;
         var colors = new Rgb[Keys.Count];
         IKeyReactive? watching = null;
@@ -58,7 +66,7 @@ public sealed class Player : IDisposable
         {
             while (!quit)
             {
-                double now = clock.Elapsed.TotalSeconds, dt = Math.Min(now - last, .25);
+                double now = Seconds, dt = Math.Min(now - last, .25);
                 last = now;
 
                 if (!live && !visible)
@@ -67,6 +75,7 @@ public sealed class Player : IDisposable
                     device = null;
                     retryAt = 0;
                     watching = null;
+                    volume.Dispose(); // a change made meanwhile is not shown later
                     Link = LinkState.Off;
                     Thread.Sleep(100);
                     continue;
@@ -83,6 +92,8 @@ public sealed class Player : IDisposable
                     source.Render(time, colors);
                     colors.CopyTo(shown, 0);
                 }
+                if (ShowVolume && volume.Changed(out float sound, out bool muted)) bar.Show(sound, muted ? LevelBar.Muted : LevelBar.Volume, now);
+                lock (gate) bar.Draw(shown, now, 1);
 
                 if (!live)
                 {
@@ -104,6 +115,7 @@ public sealed class Player : IDisposable
                         {
                             double level = Brightness;
                             if (level < 1) for (int i = 0; i < colors.Length; i++) colors[i] = colors[i].Dim(level);
+                            bar.Draw(colors, now, level <= 0 ? 0 : Math.Max(level, .3)); // still readable on a dimmed keyboard, but not when it is turned off
                             device.Send(colors);
                             Link = LinkState.Sending;
                             FramesSent++;
@@ -113,11 +125,11 @@ public sealed class Player : IDisposable
                             device.Dispose();
                             device = null;
                             Link = LinkState.Searching;
-                            retryAt = clock.Elapsed.TotalSeconds + 1;
+                            retryAt = Seconds + 1;
                         }
                 }
 
-                double rest = now + FrameSeconds - clock.Elapsed.TotalSeconds;
+                double rest = now + FrameSeconds - Seconds;
                 if (rest > 0) Thread.Sleep((int)(rest * 1000));
             }
         }

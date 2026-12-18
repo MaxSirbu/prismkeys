@@ -35,6 +35,7 @@ static class Program
         Effects();
         Screen();
         Sound();
+        Bar();
         Files(data);
         // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
@@ -84,6 +85,32 @@ static class Program
             }
         };
         return effects;
+    }
+
+    static void Bar()
+    {
+        var bar = new LevelBar();
+        var keys = Enumerable.Repeat(new Rgb(0, 255, 0), Keys.Count).ToArray();
+        Rgb Key(string id) => keys[Keys.IndexOf(id)];
+        bar.Draw(keys, 0, 1);
+        Check("nothing is shown before a level is", keys.All(k => k == new Rgb(0, 255, 0)));
+        bar.Show(.45, LevelBar.Volume, 10);
+        bar.Draw(keys, 11, 1);
+        Check("45%: keys 1 to 4 full, 5 half, the rest of the row dark", Key("1") == LevelBar.Volume && Key("4") == LevelBar.Volume
+            && Key("5") == LevelBar.Volume.Scale(.5) && Key("6") == Rgb.Black && Key("0") == Rgb.Black && Key("Backspace") == Rgb.Black && Key("Q") == new Rgb(0, 255, 0));
+        keys = Enumerable.Repeat(new Rgb(0, 255, 0), Keys.Count).ToArray();
+        bar.Draw(keys, 12.2, 1);
+        Check("then it fades", Key("1").G > 0 && Key("1").G < 255);
+        keys = Enumerable.Repeat(new Rgb(0, 255, 0), Keys.Count).ToArray();
+        bar.Draw(keys, 12.5, 1);
+        Check("and is gone after about two seconds", keys.All(k => k == new Rgb(0, 255, 0)));
+        bar.Show(0, LevelBar.Muted, 20);
+        bar.Draw(keys, 20.1, 1);
+        Check("at 0 the first key glows faintly", Key("1") == LevelBar.Muted.Scale(.15) && Key("2") == Rgb.Black);
+
+        using var watch = new VolumeWatch();
+        bool first = watch.Changed(out float level, out _), second = watch.Changed(out float again, out _);
+        Check($"the volume can be read ({level:P0}), and an unchanged volume is not shown", !first && !second && level is >= 0 and <= 1 && again == level);
     }
 
     static void Sound()
@@ -401,6 +428,31 @@ static class Program
         Reorder(w, effects, folder);
 
         var brightness = (Slider)w.FindName("BrightnessSlider");
+        var lights = (Player)typeof(MainWindow).GetField("player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        brightness.Value = 55;
+        Call(w, "StepBrightness", -10);
+        Pump(.2);
+        var seen = new Rgb[Keys.Count];
+        lights.CopyShown(seen);
+        Check($"Ctrl+Alt+Down goes to the ten below and shows it on keys 1 to 0 ({brightness.Value}%)", brightness.Value == 50 && lights.Brightness == .5f
+            && seen[Keys.IndexOf("5")] == LevelBar.Brightness && seen[Keys.IndexOf("6")] == Rgb.Black);
+        for (int i = 0; i < 8; i++) Call(w, "StepBrightness", 10);
+        Check("and Ctrl+Alt+Up stops at 100%", brightness.Value == 100);
+        Call(w, "SetBrightnessKeys", true);
+        Check("Windows gives the app Ctrl+Alt+Up and Down", (bool)typeof(MainWindow).GetField("brightnessKeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!);
+        Call(w, "SetBrightnessKeys", false);
+        Call(w, "ShowSettings");
+        var volumeBox = (CheckBox)w.FindName("ShowVolumeBox");
+        volumeBox.IsChecked = false;
+        Check("the volume on the keys can be turned off", !lights.ShowVolume);
+        volumeBox.IsChecked = true;
+        var keysBox = (CheckBox)w.FindName("BrightnessKeysBox");
+        keysBox.IsChecked = false;
+        Check("the brightness keys can be turned off", ((TextBlock)w.FindName("BrightnessKeysNote")).Text == "Off.");
+        keysBox.IsChecked = true;
+        Call(w, "SaveNow");
+        var stored = new Store(folder).LoadSettings();
+        Check("both are saved, and on by default", stored.ShowVolume && stored.BrightnessKeys && new Settings().ShowVolume && new Settings().BrightnessKeys);
         brightness.Value = 0;
         var player = (Player)typeof(MainWindow).GetField("player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
         Check("brightness goes down to 0%", brightness.Value == 0 && player.Brightness == 0 && ((TextBlock)w.FindName("BrightnessText")).Text == "0%");

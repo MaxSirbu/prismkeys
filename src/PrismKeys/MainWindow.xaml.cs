@@ -78,7 +78,7 @@ public partial class MainWindow : Window
         }
         SetPaint(Rgb.TryParse(settings.Color, out var last) ? last : Rgb.Parse(PaletteColors[0]));
 
-        player = new Player(effects[0]);
+        player = new Player(effects[0]) { ShowVolume = settings.ShowVolume };
         BrightnessSlider.Value = Math.Clamp(settings.Brightness, 0, 1) * 100;
         ShowBrightness();
         loading = false;
@@ -548,6 +548,9 @@ public partial class MainWindow : Window
     internal void Begin(bool byWindows)
     {
         tray = new Tray(Open, () => SetLive(!player.Live), Exit);
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle(); // also while the window stays in the tray
+        System.Windows.Interop.HwndSource.FromHwnd(handle).AddHook(HotkeyPressed);
+        SetBrightnessKeys(settings.BrightnessKeys);
         UpdateStatus();
         if (byWindows) SetLive(true);
         if (byWindows && settings.StartInTray) ShowPreview(false);
@@ -603,6 +606,7 @@ public partial class MainWindow : Window
         finished = true;
         screenTimer.Stop();
         statusTimer.Stop();
+        SetBrightnessKeys(false);
         player.Dispose();
         liveLock?.Dispose();
         tray?.Dispose();
@@ -623,6 +627,11 @@ public partial class MainWindow : Window
         AutostartBox.IsChecked = StartInTrayBox.IsEnabled = Autostart.IsOn;
         StartInTrayBox.IsChecked = settings.StartInTray;
         CloseToTrayBox.IsChecked = settings.CloseToTray;
+        ShowVolumeBox.IsChecked = settings.ShowVolume;
+        BrightnessKeysBox.IsChecked = settings.BrightnessKeys;
+        BrightnessKeysNote.Text = !settings.BrightnessKeys ? Lang.T("Off.", "Oprite.")
+            : brightnessKeys ? Lang.T("Works even while the window is closed. Each press is 10%.", "Merg și cu fereastra închisă. Fiecare apăsare înseamnă 10%.")
+            : Lang.T("Another program already uses these keys.", "Alt program folosește deja aceste taste.");
         (Lang.Current.Romanian ? RomanianButton : EnglishButton).IsChecked = true;
         loading = false;
     }
@@ -635,6 +644,7 @@ public partial class MainWindow : Window
         settings.Language = Lang.Current.Romanian ? "ro" : "en";
         EffectList.Items.Refresh();
         ShowPanels();
+        ShowSettings(); // the note under the brightness keys is written here, not in XAML
         if (animation != null) ShowPlayButton();
         UpdateStatus();
         QueueSave();
@@ -654,6 +664,55 @@ public partial class MainWindow : Window
         settings.StartInTray = StartInTrayBox.IsChecked == true;
         QueueSave();
     }
+
+    void ShowVolumeClicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        player.ShowVolume = settings.ShowVolume = ShowVolumeBox.IsChecked == true;
+        QueueSave();
+    }
+
+    void BrightnessKeysClicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.BrightnessKeys = BrightnessKeysBox.IsChecked == true;
+        SetBrightnessKeys(settings.BrightnessKeys);
+        ShowSettings();
+        QueueSave();
+    }
+
+    // ---- Ctrl+Alt+Up and Down, for the whole system
+
+    const int BrighterKey = 1, DarkerKey = 2;
+    bool brightnessKeys; // whether Windows gave us the keys
+
+    void SetBrightnessKeys(bool on)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (handle == 0) return;
+        UnregisterHotKey(handle, BrighterKey);
+        UnregisterHotKey(handle, DarkerKey);
+        brightnessKeys = on && RegisterHotKey(handle, BrighterKey, 3, 0x26) & RegisterHotKey(handle, DarkerKey, 3, 0x28); // 3: Ctrl and Alt
+        if (on && !brightnessKeys) { UnregisterHotKey(handle, BrighterKey); UnregisterHotKey(handle, DarkerKey); }
+    }
+
+    nint HotkeyPressed(nint window, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message != 0x0312 || (int)wParam is not (BrighterKey or DarkerKey)) return 0;
+        StepBrightness((int)wParam == BrighterKey ? 10 : -10);
+        handled = true;
+        return 0;
+    }
+
+    /// <summary>Moves the brightness to the next ten, shows it on the keys and saves it.</summary>
+    internal void StepBrightness(int by)
+    {
+        BrightnessSlider.Value = Math.Clamp(Math.Round(BrightnessSlider.Value / 10) * 10 + by, 0, 100);
+        player.ShowLevel(BrightnessSlider.Value / 100, LevelBar.Brightness);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool UnregisterHotKey(nint window, int id);
 
     void CloseToTrayClicked(object s, RoutedEventArgs e)
     {
