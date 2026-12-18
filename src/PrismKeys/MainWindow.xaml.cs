@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     readonly System.Windows.Data.ListCollectionView listed;
 
     enum Page { Effects, Effect, Mine, Create, Settings }
+    bool started; // the effect chosen at start is not counted as used
     Page page;
     bool navigating;
 
@@ -69,13 +70,15 @@ public partial class MainWindow : Window
         settings.Favorites ??= new();
         order = CompleteOrder(settings.Order);
         foreach (var e in effects) e.Favorite = settings.Favorites.Contains(e.Id);
-        listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create((a, b) => ListPlace(a).CompareTo(ListPlace(b))), Filter = Shows };
+        settings.Used ??= new();
+        listed = new System.Windows.Data.ListCollectionView(effects) { CustomSort = Comparer<KeyEffect>.Create(CompareListed), Filter = Shows };
         listed.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(KeyEffect.Group)));
         EffectList.ItemsSource = listed;
         drag = new(EffectList, DragLayer, EffectClicked, MoveEffect);
         AnimationList.ItemsSource = animations;
         KindAll.IsChecked = true;
         ApplyView();
+        ShowSort();
         foreach (var hex in PaletteColors)
         {
             var c = Rgb.Parse(hex);
@@ -93,6 +96,7 @@ public partial class MainWindow : Window
         if (animations.FirstOrDefault(a => AnimationKey(a) == settings.Selected) is { } mine) AnimationList.SelectedItem = mine;
         else EffectList.SelectedItem = effects.FirstOrDefault(e => e.Id == settings.Selected) ?? effects[0];
         ShowPage(Page.Effects);
+        started = true;
 
         Board.StrokeStarted += () => { if (animation != null) PushUndo(); };
         Board.KeyTouched += KeyTouched;
@@ -134,6 +138,11 @@ public partial class MainWindow : Window
     {
         if (EffectList.SelectedItem is not KeyEffect picked || picked == effect && animation == null) return; // the same one, found again after filtering
         Remember(picked);
+        if (started)
+        {
+            var was = settings.Used.GetValueOrDefault(picked.Id);
+            settings.Used[picked.Id] = new(DateTime.UtcNow, (was?.Count ?? 0) + 1);
+        }
         AnimationList.SelectedItem = null;
         SaveNow();
         (effect, animation) = (picked, null);
@@ -209,6 +218,7 @@ public partial class MainWindow : Window
         if (p == Page.Settings) ShowSettings();
         if (p == Page.Effects)
         {
+            if (settings.EffectSort is "recent" or "most") SortEffects(); // what was just played moves up now, not under the mouse
             RefreshCards(EffectList); // colours may have changed meanwhile
             if (EffectList.SelectedItem != null) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => EffectList.ScrollIntoView(EffectList.SelectedItem));
         }
@@ -250,7 +260,7 @@ public partial class MainWindow : Window
             list.ItemsPanel = (ItemsPanelTemplate)FindResource(cards ? "TwoPerRow" : "OnePerRow");
             list.ItemContainerStyle = cards ? (Style)FindResource("TileWithPreview") : null; // null: the usual row
         }
-        drag.CanReorder = !cards; // cards sit side by side; the list keeps dragging to reorder
+        ShowSort(); // cards sit side by side, so only the list in the user's own order can be dragged
     }
 
     bool Shows(object o)
@@ -326,7 +336,66 @@ public partial class MainWindow : Window
 
     // ---- favorites
 
-    (EffectGroup, int) ListPlace(KeyEffect e) => (e.Group, e.Favorite ? settings.Favorites.IndexOf(e.Id) : order.IndexOf(e.Id));
+    (EffectGroup, int) ListPlace(KeyEffect e) => (e.Group, order.IndexOf(e.Id));
+
+    /// <summary>The two kinds, each in the order the user picked. Favorites keep their place; the Favorites filter shows them alone.</summary>
+    int CompareListed(KeyEffect a, KeyEffect b)
+    {
+        if (a.Group != b.Group) return a.Group.CompareTo(b.Group);
+        DateTime Last(KeyEffect e) => settings.Used.GetValueOrDefault(e.Id)?.Last ?? DateTime.MinValue;
+        int Count(KeyEffect e) => settings.Used.GetValueOrDefault(e.Id)?.Count ?? 0;
+        int by = settings.EffectSort switch
+        {
+            "name" => string.Compare(a.Name, b.Name, Lang.Current.Romanian ? Romanian : System.Globalization.CultureInfo.InvariantCulture, System.Globalization.CompareOptions.IgnoreCase),
+            "recent" => Last(b).CompareTo(Last(a)),
+            "most" => Count(b) != Count(a) ? Count(b).CompareTo(Count(a)) : Last(b).CompareTo(Last(a)),
+            _ => 0,
+        };
+        return by != 0 ? by : ListPlace(a).CompareTo(ListPlace(b));
+    }
+
+    static readonly System.Globalization.CultureInfo Romanian = new("ro-RO"); // Ă after A, Ș after S
+
+    DateTime sortClosed;
+
+    void SortButtonClicked(object s, RoutedEventArgs e)
+    {
+        if (DateTime.Now - sortClosed < TimeSpan.FromMilliseconds(250)) { SortButton.IsChecked = false; return; } // this click just closed it
+        SortMenu.IsOpen = SortButton.IsChecked == true;
+    }
+
+    void SortMenuClosed(object? s, EventArgs e)
+    {
+        sortClosed = DateTime.Now;
+        SortButton.IsChecked = false;
+    }
+
+    void SortPicked(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.EffectSort = s == SortName ? "name" : s == SortRecent ? "recent" : s == SortMost ? "most" : "mine";
+        SortMenu.IsOpen = false;
+        ShowSort();
+        SortEffects();
+        QueueSave();
+    }
+
+    void ShowSort()
+    {
+        bool was = loading;
+        loading = true;
+        var (button, text) = settings.EffectSort switch
+        {
+            "name" => (SortName, Lang.T("By name", "Alfabetic")),
+            "recent" => (SortRecent, Lang.T("Recently used", "Folosite recent")),
+            "most" => (SortMost, Lang.T("Most used", "Cele mai folosite")),
+            _ => (SortMine, Lang.T("My order", "Ordinea mea")),
+        };
+        button.IsChecked = true;
+        SortText.Text = text;
+        loading = was;
+        drag.CanReorder = settings.EffectView == "list" && settings.EffectSort is not ("name" or "recent" or "most"); // the app decides those orders
+    }
 
     /// <summary>The saved order, with effects it does not know yet placed after the one they usually follow.</summary>
     List<string> CompleteOrder(List<string>? saved)
@@ -348,10 +417,9 @@ public partial class MainWindow : Window
     void MoveEffect(object item, object neighbour, bool after)
     {
         var (moved, next) = ((KeyEffect)item, (KeyEffect)neighbour);
-        var ids = moved.Favorite ? settings.Favorites : order;
-        ids.Remove(moved.Id);
-        ids.Insert(ids.IndexOf(next.Id) + (after ? 1 : 0), moved.Id);
-        if (!moved.Favorite) settings.Order = order;
+        order.Remove(moved.Id);
+        order.Insert(order.IndexOf(next.Id) + (after ? 1 : 0), moved.Id);
+        settings.Order = order;
         SortEffects();
         QueueSave();
     }
@@ -371,7 +439,7 @@ public partial class MainWindow : Window
         starred.Favorite = !starred.Favorite;
         settings.Favorites.Remove(starred.Id);
         if (starred.Favorite) settings.Favorites.Add(starred.Id);
-        SortEffects();
+        if (FavoritesOnly.IsChecked == true) SortEffects(); // otherwise it stays where it is
         if (effect != null) TitleStar.IsChecked = effect.Favorite;
         QueueSave();
     }
@@ -856,7 +924,8 @@ public partial class MainWindow : Window
         Lang.Current.Romanian = s == RomanianButton; // texts written in XAML follow by themselves
         settings.Language = Lang.Current.Romanian ? "ro" : "en";
         EffectList.Items.Refresh();
-        SortEffects(); // names in the other language may match the search differently
+        ShowSort();
+        SortEffects(); // names in the other language may match the search and sort differently
         RefreshCards(AnimationList);
         ShowPanels();
         ShowSettings(); // the note under the brightness keys is written here, not in XAML

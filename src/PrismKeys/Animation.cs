@@ -101,11 +101,14 @@ public sealed class Settings
     public bool TrayExplained { get; set; }
     public bool ShowVolume { get; set; } = true;
     public string EffectView { get; set; } = "cards"; // or "list"
+    public string EffectSort { get; set; } = "mine"; // or "name", "recent", "most"
+    public Dictionary<string, EffectUse> Used { get; set; } = new(); // by effect id: only when it was last started and how often
     public bool BrightnessKeys { get; set; } = true; // Ctrl+Alt+Up and Down
-    public List<string> Favorites { get; set; } = new(); // effect ids, in the order they are listed
+    public List<string> Favorites { get; set; } = new(); // effect ids; they keep their place in the list
     public List<string> Order { get; set; } = new(); // all effect ids once the user has moved one; empty means the usual order
     public Dictionary<string, EffectSettings> Effects { get; set; } = new();
     public sealed record EffectSettings(double Speed, string[] Colors);
+    public sealed record EffectUse(DateTime Last, int Count);
 }
 
 /// <summary>Animations live in Documents\PrismKeys, one shareable file each; settings sit next to them.</summary>

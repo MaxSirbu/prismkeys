@@ -109,6 +109,23 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
       <DockPanel Margin="0,0,14,0">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <ToggleButton x:Name="SortButton" Style="{StaticResource Dropdown}" Click="SortButtonClicked" Margin="0,0,10,0" ToolTip="{local:Tr 'Sort', 'Sortează'}">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Style="{StaticResource Icon}" FontSize="13" Text="&#xE8CB;" Foreground="{StaticResource Muted}" />
+              <TextBlock x:Name="SortText" Margin="8,0,8,0" VerticalAlignment="Center" />
+              <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Foreground="{StaticResource Muted}" />
+            </StackPanel>
+          </ToggleButton>
+          <Popup x:Name="SortMenu" PlacementTarget="{Binding ElementName=SortButton}" Placement="Bottom" VerticalOffset="4" StaysOpen="False" AllowsTransparency="True" Closed="SortMenuClosed">
+            <Border Background="{StaticResource Raised}" BorderBrush="#4A4E55" BorderThickness="1" CornerRadius="8" Padding="4">
+              <StackPanel MinWidth="190">
+                <RadioButton x:Name="SortMine" Style="{StaticResource MenuChoice}" GroupName="Sort" Content="{local:Tr 'My order', 'Ordinea mea'}" Checked="SortPicked" />
+                <RadioButton x:Name="SortName" Style="{StaticResource MenuChoice}" GroupName="Sort" Content="{local:Tr 'By name (A–Z)', 'Alfabetic (A–Z)'}" Checked="SortPicked" />
+                <RadioButton x:Name="SortRecent" Style="{StaticResource MenuChoice}" GroupName="Sort" Content="{local:Tr 'Recently used', 'Folosite recent'}" Checked="SortPicked" />
+                <RadioButton x:Name="SortMost" Style="{StaticResource MenuChoice}" GroupName="Sort" Content="{local:Tr 'Most used', 'Cele mai folosite'}" Checked="SortPicked" />
+              </StackPanel>
+            </Border>
+          </Popup>
           <RadioButton x:Name="EffectTilesButton" Style="{StaticResource IconChoice}" GroupName="EffectView" Checked="ViewPicked" ToolTip="{local:Tr 'Cards', 'Carduri'}" AutomationProperties.Name="{local:Tr 'Cards', 'Carduri'}">
             <TextBlock Style="{StaticResource Icon}" Text="&#xF0E2;" />
           </RadioButton>
@@ -139,7 +156,6 @@
                 <TextBlock Margin="12,0,0,6"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Section}">
                   <Setter Property="Text" Value="{local:Tr 'Effects', 'Efecte'}" />
                   <Style.Triggers>
-                    <DataTrigger Binding="{Binding Name}" Value="{x:Static local:EffectGroup.Favorites}"><Setter Property="Text" Value="{local:Tr 'Favorites', 'Favorite'}" /></DataTrigger>
                     <DataTrigger Binding="{Binding Name}" Value="{x:Static local:EffectGroup.ReactToKeys}"><Setter Property="Text" Value="{local:Tr 'React to your keys', 'Reacționează la taste'}" /></DataTrigger>
                   </Style.Triggers>
                 </Style></TextBlock.Style></TextBlock>

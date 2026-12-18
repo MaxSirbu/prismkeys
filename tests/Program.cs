@@ -482,6 +482,7 @@ static class Program
         Reorder(w, effects, folder);
         ((RadioButton)w.FindName("EffectTilesButton")).IsChecked = true;
         Pump(.2);
+        Sorting(w, effects, folder);
 
         var brightness = (Slider)w.FindName("BrightnessSlider");
         var lights = (Player)typeof(MainWindow).GetField("player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
@@ -596,7 +597,8 @@ static class Program
         var kept = ((ListBox)again.FindName("AnimationList")).SelectedItem as Animation;
         var order = ((ListBox)again.FindName("EffectList")).Items.Cast<KeyEffect>().Select(e => e.Id).ToList();
         Check("reopening keeps the order the effects were dragged into", order.IndexOf("fire") == order.IndexOf("christmas") - 1 && order.Count == KeyEffect.CreateAll().Length);
-        Check("reopening keeps the favorites", ((ListBox)again.FindName("EffectList")).Items[0] is KeyEffect { Id: "snow", Favorite: true });
+        Check("reopening keeps the favorites, in their place", ((ListBox)again.FindName("EffectList")).Items.Cast<KeyEffect>().Where(e => e.Favorite).Select(e => e.Id).SequenceEqual(new[] { "snow" })
+            && ((ListBox)again.FindName("EffectList")).Items[0] is KeyEffect { Id: "fire" });
         Check("a fresh copy of the settings keeps the language", new Store(folder).LoadSettings().Language == "en");
         var importing = (ListBox)again.FindName("AnimationList");
         int before = importing.Items.Count;
@@ -724,13 +726,74 @@ static class Program
         Check("so does Esc", PageOf(w) == "Effects");
     }
 
+    static void Sorting(Window w, ListBox effects, string folder)
+    {
+        var groups = () => effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().Select(g => g.Items.Cast<KeyEffect>().ToList()).ToList();
+        var drag = (ListDrag)typeof(MainWindow).GetField("drag", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        var settings = (Settings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        void Pick(string id) { effects.SelectedItem = effects.Items.Cast<KeyEffect>().Single(e => e.Id == id); Pump(.02); }
+        void Sort(string name) { ((RadioButton)w.FindName(name)).IsChecked = true; Pump(.1); }
+        Go(w, "Effects");
+
+        var button = (ToggleButton)w.FindName("SortButton");
+        var menu = (Popup)w.FindName("SortMenu");
+        button.IsChecked = true;
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.2);
+        Check("the sort button opens its menu, at My order", menu.IsOpen && ((RadioButton)w.FindName("SortMine")).IsChecked == true && ((TextBlock)w.FindName("SortText")).Text == "My order");
+        Picture((FrameworkElement)menu.Child, w.Background, "sort-menu");
+
+        Sort("SortName");
+        var byName = groups();
+        bool Sorted(List<KeyEffect> g) => g.Select(e => e.Name).SequenceEqual(g.Select(e => e.Name).OrderBy(n => n, StringComparer.InvariantCultureIgnoreCase));
+        Check($"By name: each heading from A to Z, favorites among the rest ({string.Join(", ", byName[0].Take(4).Select(e => e.Name))}…)",
+            !menu.IsOpen && byName.Count == 2 && byName.All(Sorted) && ((TextBlock)w.FindName("SortText")).Text == "By name");
+        Shot(w, "sort-name");
+        Language(w, "Romanian");
+        var romanian = new System.Globalization.CultureInfo("ro-RO").CompareInfo;
+        Check("in Romanian too, with its own letters in place", groups().All(g => g.Zip(g.Skip(1)).All(p => romanian.Compare(p.First.Name, p.Second.Name, System.Globalization.CompareOptions.IgnoreCase) <= 0))
+            && ((TextBlock)w.FindName("SortText")).Text == "Alfabetic");
+        Language(w, "English");
+        ((RadioButton)w.FindName("EffectListButton")).IsChecked = true;
+        Pump(.1);
+        Check("an order the app decides cannot be dragged", !drag.CanReorder);
+        Sort("SortMine");
+        Check("My order can be dragged again, in the list", drag.CanReorder);
+        ((RadioButton)w.FindName("EffectTilesButton")).IsChecked = true;
+        Pump(.1);
+
+        Sort("SortRecent");
+        Pick("rain"); Pick("vortex");
+        Check("playing an effect does not move it under the mouse", groups()[0][0].Id != "vortex" || groups()[0][1].Id != "rain");
+        Go(w, "Effect"); Go(w, "Effects");
+        Check($"Recently used: the last played first, once back on the list ({string.Join(", ", groups()[0].Take(3).Select(e => e.Id))})", groups()[0][0].Id == "vortex" && groups()[0][1].Id == "rain");
+
+        for (int i = 0; i < 8; i++) { Pick("fire"); Pick("rain"); }
+        Sort("SortMost");
+        Check($"Most used: the one played most often first ({string.Join(", ", groups()[0].Take(3).Select(e => e.Id))})", groups()[0][0].Id is "fire" or "rain" && groups()[0][1].Id is "fire" or "rain"
+            && settings.Used["fire"].Count >= 8);
+        Call(w, "SaveNow");
+        var stored = new Store(folder).LoadSettings();
+        Check("the sort and the use are saved, and nothing more about it", stored.EffectSort == "most" && stored.Used["fire"].Count == settings.Used["fire"].Count
+            && File.ReadAllText(Path.Combine(folder, Store.SettingsName)).Contains("\"Last\""));
+        var opened = new MainWindow(new Store(folder));
+        Call(opened, "SaveNow");
+        var after = new Store(folder).LoadSettings();
+        Check("opening the app does not count as playing", after.Used.Sum(u => u.Value.Count) == stored.Used.Sum(u => u.Value.Count)
+            && ((ListBox)opened.FindName("EffectList")).Items.Cast<KeyEffect>().Select(e => e.Id).SequenceEqual(effects.Items.Cast<KeyEffect>().Select(e => e.Id)));
+        opened.Close();
+        Sort("SortMine");
+        Call(w, "SaveNow");
+    }
+
     static void Favorites(Window w, ListBox effects, string folder)
     {
         string Listed() => string.Join(",", effects.Items.Cast<KeyEffect>().Select(e => e.Id));
         string[] Headings() => effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().Select(g => g.Name.ToString()!).ToArray();
+        KeyEffect Effect(string id) => effects.Items.Cast<KeyEffect>().Single(e => e.Id == id);
         void Star(string id)
         {
-            var item = (KeyEffect)effects.Items.Cast<KeyEffect>().Single(e => e.Id == id);
+            var item = Effect(id);
             effects.ScrollIntoView(item);
             Pump(.1);
             All<ToggleButton>(effects).Single(b => b.DataContext == item).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -738,32 +801,43 @@ static class Program
         }
         var before = Listed();
         var title = (ToggleButton)w.FindName("TitleStar");
-        var fire = effects.Items.Cast<KeyEffect>().Single(e => e.Id == "fire");
+        var fire = Effect("fire");
         effects.SelectedItem = fire;
         Pump(.1);
 
         Star("water");
-        Check("a starred effect goes to the top, the playing one stays", Listed().StartsWith("water,christmas") && effects.SelectedItem == fire && Headings().Length == 3 && title.IsChecked == false);
-        Check("the Favorites heading is shown first", Texts(effects).First(t => t.Length > 1) == "Favorites" && Texts(effects).Count(t => t == "Water") == 1);
+        Check("a starred effect keeps its place, and the playing one stays", Effect("water").Favorite && Listed() == before && effects.SelectedItem == fire && Headings().Length == 2 && title.IsChecked == false);
         title.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(.1);
-        Check("the star by the title does the same, after the earlier favorite", Listed().StartsWith("water,fire,christmas") && title.IsChecked == true && effects.SelectedItem == fire);
+        Check("the star by the title marks the playing effect", fire.Favorite && title.IsChecked == true && Listed() == before && effects.SelectedItem == fire);
+        var only = (ToggleButton)w.FindName("FavoritesOnly");
+        only.IsChecked = true;
+        only.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Check($"the Favorites filter shows them alone ({Listed()})", Listed() == "fire,water");
         ScrollTop(effects);
         Shot(w, "favorites");
+        Star("water");
+        Check("unstarring under that filter takes it away at once", Listed() == "fire");
+        only.IsChecked = false;
+        only.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.1);
+        Star("water");
+        Check("and without the filter all are back, in place", Listed() == before);
         Language(w, "Romanian");
-        Check("the heading follows the language", Texts(effects).Contains("Favorite") && !Texts(effects).Contains("Favorites"));
+        Check("the headings follow the language", Texts(effects).Contains("Reacționează la taste") && !Texts(effects).Contains("React to your keys"));
         Language(w, "English");
         Call(w, "SaveNow");
-        Check("favorites are saved in order", new Store(folder).LoadSettings().Favorites.SequenceEqual(new[] { "water", "fire" }));
+        Check("favorites are saved", new Store(folder).LoadSettings().Favorites.OrderBy(x => x).SequenceEqual(new[] { "fire", "water" }));
 
         effects.ScrollIntoView(effects.Items.Cast<KeyEffect>().Last());
         Pump(.1);
         var scroll = All<ScrollViewer>(effects).First();
         double at = scroll.VerticalOffset;
         Star("speedometer");
-        Check($"starring far down does not jump the list ({at:0} -> {scroll.VerticalOffset:0})", at > 50 && Math.Abs(scroll.VerticalOffset - at) < 60);
+        Check($"starring far down does not move the list ({at:0} -> {scroll.VerticalOffset:0})", at > 50 && Math.Abs(scroll.VerticalOffset - at) < 1);
         foreach (var id in new[] { "water", "fire", "speedometer" }) Star(id);
-        Check("without favorites the list is as before", Listed() == before && Headings().Length == 2);
+        Check("without favorites the list is as before", Listed() == before && effects.Items.Cast<KeyEffect>().All(e => !e.Favorite));
         Star("snow"); // kept for the reopening check
         Call(w, "SaveNow");
     }
@@ -788,10 +862,10 @@ static class Program
         ScrollTop(effects);
         var playing = effects.SelectedItem;
         Drag("fire", "christmas", .1);
-        Check("dragging puts an effect before another one", Listed().StartsWith("snow,fire,christmas"));
+        Check("dragging puts an effect before another one", Listed().StartsWith("fire,christmas"));
         Check("dragging does not change what plays", effects.SelectedItem == playing);
         Drag("fire", "bulbs", .9);
-        Check("dragging down puts it after", Listed().StartsWith("snow,christmas,bulbs,fire"));
+        Check("dragging down puts it after", Listed().StartsWith("christmas,bulbs,fire"));
         var now = Listed();
         Drag("fire", "fire", .9);
         Check("dropping it where it was changes nothing", Listed() == now);
@@ -803,20 +877,18 @@ static class Program
         Check("cancelling changes nothing and cleans up", Listed() == now && layer.Children.Count == 0 && Row("fire").Opacity == 1);
         Hold("fire"); drag.Move(new Point(40, 5000)); drag.Release(); Pump(.1);
         var groups = effects.Items.Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToList();
-        Check("dragging past the heading stops at the end of its own group", ((KeyEffect)groups[1].Items[^1]).Id == "fire" && groups[2].Items.All(e => e is IKeyReactive));
+        Check("dragging past the heading stops at the end of its own group", ((KeyEffect)groups[0].Items[^1]).Id == "fire" && groups[1].Items.All(e => e is IKeyReactive));
         Drag("fire", "christmas", .1);
         var star = All<ToggleButton>(Row("fire")).First();
         Check("pressing the star does not start a drag", !drag.Press(star, new Point()));
         Hold("bulbs"); drag.Release(); Pump(.1);
         Check("a press without moving picks the effect", ((KeyEffect)effects.SelectedItem).Id == "bulbs");
 
-        All<ToggleButton>(Row("christmas")).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(.1);
-        Check("a new favorite goes after the others", Listed().StartsWith("snow,christmas,fire"));
-        Drag("christmas", "snow", .1);
+        Drag("snow", "christmas", .1);
         Call(w, "SaveNow");
-        Check("favorites can be dragged too, and are saved", Listed().StartsWith("christmas,snow,fire") && new Store(folder).LoadSettings().Favorites.SequenceEqual(new[] { "christmas", "snow" }));
-        All<ToggleButton>(Row("christmas")).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(.1);
-        Check("removed from favorites, it returns to its place", Listed().StartsWith("snow,fire,christmas,bulbs"));
+        Check("a favorite is dragged like any other, and the order is saved", Listed().StartsWith("fire,snow,christmas") && new Store(folder).LoadSettings().Order.Take(3).SequenceEqual(new[] { "fire", "snow", "christmas" }));
+        Drag("snow", "bulbs", .9);
+        Check("and back", Listed().StartsWith("fire,christmas,bulbs,snow"));
 
         // an order saved by a version that did not have every effect
         var partial = (List<string>)w.GetType().GetMethod("CompleteOrder", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, new object[] { new List<string> { "water", "gone", "christmas", "water" } })!;
