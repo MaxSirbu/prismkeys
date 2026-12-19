@@ -457,3 +457,119 @@ public sealed class Water : ReactiveEffect
             for (int x = 0; x < W; x++) height[y, x] += speed[y, x] * Tick;
     }
 }
+
+/// <summary>Every key pressed sends a new color over the whole keyboard, as a wave that starts at that key.</summary>
+public sealed class ColorWaves : ReactiveEffect
+{
+    const double Pace = 14, Edge = 1.6, Farthest = 17.5; // keys per second; how soft the front is; no key is farther than this
+    readonly Rgb[] under = new Rgb[Keys.Count]; // what each key shows once every wave has passed
+    readonly List<(LedKey From, double Start, Rgb Color)> waves = new();
+    double hue;
+
+    public override string Id => "colorwaves";
+    public override string Name => Lang.T("Color waves", "Valuri de culoare");
+    public override string About => Lang.T("Every key you press sends a new color across the keyboard, as a wave that starts at that key.",
+        "Fiecare tastă apăsată trimite o culoare nouă peste toată tastatura, ca un val care pornește de la ea.") + Privacy;
+
+    protected override void Clear()
+    {
+        waves.Clear();
+        hue = .58;
+        Array.Fill(under, Rgb.FromHue(hue));
+    }
+
+    protected override void Pressed(int key, double time)
+    {
+        hue += .382; // the golden angle, so each color is far from the last few
+        waves.Add((Keys.All[key], time, Rgb.FromHue(hue)));
+        if (waves.Count > 40) Settle(waves[0]);
+    }
+
+    protected override void Draw(double time, double dt, Span<Rgb> keys)
+    {
+        while (waves.Count > 0 && (time - waves[0].Start) * Pace > Farthest + Edge) Settle(waves[0]); // it has passed every key
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var color = under[i];
+            double front = 0;
+            foreach (var w in waves)
+            {
+                double past = (time - w.Start) * Pace - Distance(Keys.All[i], w.From);
+                if (past < 0) continue;
+                color = Rgb.Lerp(color, w.Color, past / Edge);
+                front = Math.Max(front, 1 - past / Edge);
+            }
+            keys[i] = Rgb.Lerp(color, new Rgb(255, 255, 255), .3 * front); // the front of the wave is a little brighter
+        }
+    }
+
+    void Settle((LedKey From, double Start, Rgb Color) wave)
+    {
+        for (int i = 0; i < under.Length; i++) under[i] = wave.Color;
+        waves.Remove(wave);
+    }
+}
+
+/// <summary>Every key pressed lets a drop of light fall to the bottom row, where the drops gather and slowly melt.</summary>
+public sealed class Gravity : ReactiveEffect
+{
+    const double Fall = 22, Bin = .25, Bottom = 5.75; // keys per second squared; width of a slice of the pool; middle of the bottom row
+    readonly double[] glow = new double[Keys.Count], pool = new double[(int)(Keys.Width / Bin)];
+    readonly List<(double X, double Y, double Speed)> drops = new();
+
+    public override string Id => "gravity";
+    public override string Name => Lang.T("Gravity", "Gravitație");
+    public override string About => Lang.T("Every key you press drops a bead of light that falls to the bottom row, where they gather and slowly melt.",
+        "Fiecare tastă apăsată lasă să cadă o picătură de lumină până pe rândul de jos, unde picăturile se adună și se topesc încet.") + Privacy;
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Drops", "Picături"), new Rgb(150, 230, 255)), (Lang.T("Pool", "Bălta"), new Rgb(0, 80, 255)), (Lang.T("Background", "Fundal"), new Rgb(2, 2, 12)) };
+
+    protected override void Clear()
+    {
+        drops.Clear();
+        Array.Clear(glow);
+        Array.Clear(pool);
+    }
+
+    protected override void Pressed(int key, double time) => drops.Add((Keys.All[key].CenterX, Keys.All[key].CenterY, 0));
+
+    protected override void Draw(double time, double dt, Span<Rgb> keys)
+    {
+        for (int b = 0; b < pool.Length; b++) pool[b] *= Math.Exp(-dt * .35); // it melts
+        for (int d = drops.Count - 1; d >= 0; d--)
+        {
+            var (x, y, speed) = drops[d];
+            speed += Fall * dt;
+            y += speed * dt;
+            if (y < Bottom) { drops[d] = (x, y, speed); continue; }
+            drops.RemoveAt(d);
+            for (int b = 0; b < pool.Length; b++) // it lands and spreads a little to both sides
+            {
+                double off = ((b + .5) * Bin - x) / .7;
+                pool[b] += .85 * Math.Exp(-off * off);
+            }
+        }
+
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double lit = 0;
+            foreach (var (x, y, _) in drops)
+            {
+                double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - .5);
+                lit = Math.Max(lit, 1 - Math.Sqrt(dx * dx + dy * dy) / .6);
+            }
+            glow[i] = Math.Max(glow[i] * Math.Exp(-dt * 9), lit); // a short tail above each drop
+
+            double gathered = 0;
+            if (k.Y >= 5)
+            {
+                int from = (int)(k.X / Bin), to = Math.Min(pool.Length, (int)Math.Round((k.X + k.W) / Bin));
+                double most = 0;
+                for (int b = from; b < to; b++) (gathered, most) = (gathered + pool[b], Math.Max(most, pool[b]));
+                gathered = Math.Min(1, (gathered / Math.Max(1, to - from) + most) / 2); // a drop at one end of the space bar still shows on it
+            }
+            keys[i] = Rgb.Lerp(Rgb.Lerp(Colors[2], Colors[1], gathered), Colors[0], glow[i]);
+        }
+    }
+}

@@ -15,7 +15,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Features
 
-- **31 effects.** 20 play by themselves, such as Christmas wave, Snowfall, Northern lights and a Snake game that plays itself. 11 react to the keys you press, such as Lightning, Water, Paint splash and a typing Speedometer.
+- **36 effects.** 23 play by themselves, such as Christmas wave, Snowfall, Sunrise and sunset, a Clock on the number row and a Snake game that plays itself. 13 react to the keys you press, such as Lightning, Water, Color waves, Gravity and a typing Speedometer.
 - **Music.** Two effects follow the sound your computer plays: an Equalizer and a Music pulse.
 - **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.

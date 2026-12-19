@@ -494,3 +494,111 @@ public sealed class Love : SteppedEffect
         return sum / (Slices * k.W);
     }
 }
+
+/// <summary>Night turns to dawn and full day from the bottom row up, then back to night: one way takes a minute.</summary>
+public sealed class Sunrise : KeyEffect
+{
+    const double Period = 120, StartAt = 20; // it starts while the sun is coming up, so something shows at once
+
+    public override string Id => "sunrise";
+    public override string Name => Lang.T("Sunrise and sunset", "Răsărit și apus");
+    public override string About => Lang.T("Night turns to dawn and day from the bottom row up, over a minute, then the sun goes down again.",
+        "Noaptea trece în zori și zi de jos în sus, timp de un minut, apoi soarele apune din nou.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Night", "Noapte"), new Rgb(4, 6, 48)), (Lang.T("Dawn", "Zori"), new Rgb(255, 70, 0)), (Lang.T("Day", "Zi"), new Rgb(255, 185, 20)) };
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        double sun = .5 - .5 * Math.Cos((time + StartAt) * 2 * Math.PI / Period); // 0 night, 1 day
+        for (int i = 0; i < keys.Length; i++)
+        {
+            double up = (Keys.Height - Keys.All[i].CenterY) / Keys.Height; // 0 at the bottom row, 1 at the F row
+            double light = Math.Clamp(sun * 1.7 - up * .7, 0, 1);
+            keys[i] = light < .5 ? Rgb.Lerp(Colors[0], Colors[1], light * 2) : Rgb.Lerp(Colors[1], Colors[2], light * 2 - 1);
+        }
+    }
+}
+
+/// <summary>A ball of light that rolls across the keyboard, bounces off the edges and leaves a short trail.</summary>
+public sealed class BouncingBall : SteppedEffect
+{
+    readonly double[] glow = new double[Keys.Count];
+    double x, y, vx, vy;
+
+    public override string Id => "ball";
+    public override string Name => Lang.T("Bouncing ball", "Bila");
+    public override string About => Lang.T("A ball of light rolls across the keys, bounces off the edges and leaves a short trail.",
+        "O bilă de lumină se rostogolește peste taste, ricoșează de margini și lasă o urmă scurtă.");
+    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Ball", "Bilă"), new Rgb(0, 255, 140)), (Lang.T("Background", "Fundal"), new Rgb(0, 6, 14)) };
+
+    protected override void Restart()
+    {
+        Array.Clear(glow);
+        (x, y, vx, vy) = (3, 2, 6.3, 3.9); // not a simple ratio, so it does not run along the same line for long
+    }
+
+    protected override void Step(double time, double dt, Span<Rgb> keys)
+    {
+        x += vx * dt; y += vy * dt;
+        if (x < .5) (x, vx) = (1 - x, Math.Abs(vx));
+        if (x > Keys.Width - .5) (x, vx) = (2 * (Keys.Width - .5) - x, -Math.Abs(vx));
+        if (y < .5) (y, vy) = (1 - y, Math.Abs(vy));
+        if (y > Keys.Height - .5) (y, vy) = (2 * (Keys.Height - .5) - y, -Math.Abs(vy));
+
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var k = Keys.All[i];
+            double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - .5); // from the ball to the edge of the key
+            double lit = Math.Clamp(1 - Math.Sqrt(dx * dx + dy * dy) / .75, 0, 1);
+            glow[i] = Math.Max(glow[i] * Math.Exp(-dt * 7), lit);
+            keys[i] = Rgb.Lerp(Colors[1], Colors[0], glow[i]);
+        }
+    }
+}
+
+/// <summary>
+/// The time, read on the number row: the digits of the hour light up one after the other, then those of the minutes,
+/// each in its own color, then a pause. The rest of the keyboard breathes slowly.
+/// </summary>
+public sealed class Clock : KeyEffect
+{
+    internal const double On = .6, Gap = .15, Between = .7, Pause = 2.2;
+    internal Func<DateTime> Now = () => DateTime.Now; // tests set the time
+    static readonly int[] DigitKey = Enumerable.Range(0, 10).Select(d => Keys.IndexOf(d.ToString())).ToArray();
+
+    public override string Id => "clock";
+    public override string Name => Lang.T("Clock", "Ceas");
+    public override string About => Lang.T("The number row spells the time: the hour, then the minutes, one digit after the other. For 14:05 it lights 1, 4, then 0, 5.",
+        "Rândul de cifre arată ora: întâi ora, apoi minutele, cifră cu cifră. Pentru 14:05 se aprind 1, 4, apoi 0, 5.");
+    public override (string, Rgb)[] ColorSlots => new[]
+        { (Lang.T("Hour", "Ora"), new Rgb(255, 140, 0)), (Lang.T("Minutes", "Minutele"), new Rgb(0, 190, 255)), (Lang.T("Background", "Fundal"), new Rgb(18, 14, 60)) };
+
+    /// <summary>When each digit lights, in seconds from the start of a round, and for how long a round lasts.</summary>
+    internal static (double At, int Digit, bool Hour)[] Round(DateTime now, out double length)
+    {
+        var shown = new List<(double, int, bool)>();
+        double at = 0;
+        foreach (char c in now.Hour.ToString()) { shown.Add((at, c - '0', true)); at += On + Gap; }
+        at += Between - Gap;
+        foreach (char c in now.Minute.ToString("00")) { shown.Add((at, c - '0', false)); at += On + Gap; }
+        length = at - Gap + Pause;
+        return shown.ToArray();
+    }
+
+    public override void Render(double time, Span<Rgb> keys)
+    {
+        double breath = .45 + .55 * (.5 - .5 * Math.Cos(time * 2 * Math.PI / 5));
+        var background = Colors[2].Scale(breath);
+        keys.Fill(background);
+
+        var digits = Round(Now(), out double length);
+        double t = Frac(time / length) * length;
+        foreach (var (at, digit, hour) in digits)
+        {
+            double into = t - at;
+            if (into < 0 || into > On) continue;
+            double level = Math.Min(1, Math.Min(into, On - into) / .08); // a quick fade in and out, so the same digit twice is seen twice
+            keys[DigitKey[digit]] = Rgb.Lerp(background, Colors[hour ? 0 : 1], level);
+        }
+    }
+}

@@ -235,6 +235,7 @@ static class Program
             }
             for (int f = 600; f < 600 + 30 * 60; f++) e.Render(f / 30.0, keys);
             int off = Enumerable.Range(0, Keys.Count).Max(i => Math.Max(Math.Abs(keys[i].R - quiet[i].R), Math.Max(Math.Abs(keys[i].G - quiet[i].G), Math.Abs(keys[i].B - quiet[i].B))));
+            if (e.Id == "colorwaves") off = keys.Distinct().Count() == 1 ? 0 : 255; // calm means one color everywhere, whichever came last
             Check($"{e.Name}: slowest frame {slowest.TotalMilliseconds:0.0} ms; a minute after typing it is calm again (off by {off})", slowest.TotalMilliseconds < 15 && off < (e.Id == "water" ? 42 : 30));
             ((IKeyReactive)e).KeyPressed(Keys.IndexOf("G"));
             var before = keys.ToArray();
@@ -273,6 +274,7 @@ static class Program
             for (int i = 0; i < keys.Length; i++) jump = Math.Max(jump, Math.Abs(keys[i].G - was[i].G));
         }
         Check($"hearts glide: no key changes by more than {jump} of 255 between frames", jump < 35);
+        NewEffects();
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();
@@ -289,6 +291,81 @@ static class Program
     }
 
     /// <summary>One row per effect, eight moments 0.3 s apart.</summary>
+    static void NewEffects()
+    {
+        var keys = new Rgb[Keys.Count];
+        double Light(Rgb c) => c.R + c.G + c.B;
+        double Row(double y) => Enumerable.Range(0, Keys.Count).Where(i => Keys.All[i].Y == y).Average(i => Light(keys[i]));
+
+        var sun = new Sunrise();
+        sun.Render(0, keys);
+        Check($"Sunrise starts at dawn, lighter at the bottom ({Row(5.25):0}) than at the top ({Row(0):0})", Row(5.25) > Row(0) + 100);
+        sun.Render(40, keys);
+        Check("a minute in it is full day", keys.All(c => c == sun.Colors[2]));
+        sun.Render(100, keys);
+        Check("another minute and it is night again", keys.All(c => c == sun.Colors[0]));
+
+        var ball = new BouncingBall();
+        int most = 0, least = 99, visited = 0;
+        var reached = new bool[Keys.Count];
+        for (int f = 0; f < 30 * 30; f++)
+        {
+            ball.Render(f / 30.0, keys);
+            int bright = keys.Count(c => Light(c) > Light(ball.Colors[1]) + .3 * (Light(ball.Colors[0]) - Light(ball.Colors[1])));
+            (most, least) = (Math.Max(most, bright), Math.Min(least, bright));
+            for (int i = 0; i < keys.Length; i++) reached[i] |= keys[i] == ball.Colors[0];
+        }
+        visited = reached.Count(r => r);
+        Check($"the ball is always on the keyboard ({least}-{most} keys lit) and reaches {visited} of {Keys.Count} keys in 30 s", least >= 1 && most <= 12 && visited > 60);
+
+        var clock = new Clock { Now = () => new DateTime(2026, 12, 19, 14, 5, 0) };
+        var digits = Clock.Round(clock.Now(), out double length);
+        var spelled = string.Concat(digits.Select(d => d.Digit + (d.Hour ? "h" : "m")));
+        Check($"Clock spells 14:05 as {spelled}, every {length:0.0} s", spelled == "1h4h0m5m");
+        string Lit(double t)
+        {
+            clock.Render(t, keys);
+            return string.Concat(Enumerable.Range(0, 10).Where(d => keys[Keys.IndexOf(d.ToString())] == clock.Colors[0]).Select(d => d + "h"))
+                 + string.Concat(Enumerable.Range(0, 10).Where(d => keys[Keys.IndexOf(d.ToString())] == clock.Colors[1]).Select(d => d + "m"));
+        }
+        var lit = digits.Select(d => Lit(d.At + .3)).ToArray();
+        Check($"on the keyboard one digit at a time: {string.Join(" ", lit)}", string.Concat(lit) == spelled);
+        Check("in the pause no digit is lit", Lit(length - .5) == "");
+        clock.Now = () => new DateTime(2026, 12, 19, 9, 0, 0);
+        Check("9:00 spells 9, 0, 0", string.Concat(Clock.Round(clock.Now(), out _).Select(d => d.Digit)) == "900");
+        var zero = Keys.IndexOf("0");
+        var digitsOf900 = Clock.Round(clock.Now(), out _);
+        clock.Render((digitsOf900[1].At + Clock.On + digitsOf900[2].At) / 2, keys);
+        Check("the same digit twice is seen twice: dark between the two zeros", keys[zero] != clock.Colors[1]);
+
+        var waves = new ColorWaves();
+        waves.Render(0, keys);
+        var first = keys[0];
+        waves.KeyPressed(Keys.IndexOf("Esc"));
+        waves.Render(.1, keys);
+        waves.Render(.3, keys);
+        var near = keys[Keys.IndexOf("1")];
+        bool farUnchanged = keys[Keys.IndexOf("Right")] == first;
+        waves.Render(2, keys);
+        Check("Color waves: the new color starts at the key and spreads", near != first && farUnchanged && keys.All(c => c == keys[0]) && keys[0] != first);
+
+        var rain = new Gravity();
+        rain.Render(0, keys);
+        int f2 = Keys.IndexOf("F2"), alt = Keys.IndexOf("LAlt"), s = Keys.IndexOf("S");
+        rain.KeyPressed(f2);
+        double top = 0, middle = 0;
+        for (int f = 1; f <= 30; f++)
+        {
+            rain.Render(f / 30.0, keys);
+            if (f == 2) top = Light(keys[f2]);
+            middle = Math.Max(middle, Light(keys[s]));
+        }
+        double gathered = Light(keys[alt]), dark = Light(rain.Colors[2]);
+        for (int f = 31; f <= 30 * 12; f++) rain.Render(f / 30.0, keys);
+        Check($"Gravity: the drop lights F2 ({top:0}), falls past S ({middle:0}), gathers on Alt ({gathered:0}) and melts ({Light(keys[alt]):0})",
+            top > 300 && middle > dark + 200 && gathered > dark + 60 && Light(keys[alt]) < gathered / 2);
+    }
+
     static void Sheet()
     {
         const double s = 15, cell = Keys_ * s + 14, row = 6.25 * s + 14;
