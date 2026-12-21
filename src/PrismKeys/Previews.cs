@@ -74,6 +74,7 @@ public sealed class Previews
         copy.Colors = (Rgb[])e.Colors.Clone();
         if (!still) return copy;
         if (copy is ScreenColors screen) screen.Look = MadeUpScreen;
+        if (copy is Weather weather) weather.Look = () => new WeatherNow(Sky.PartlyCloudy, 0, true, 18, 10, DateTime.UtcNow); // a blue sky with clouds
         if (copy is MusicEffect music)
         {
             int call = 0;

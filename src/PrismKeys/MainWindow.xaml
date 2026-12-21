@@ -254,6 +254,15 @@
       <Border Grid.Row="2" Background="{StaticResource Panel}" CornerRadius="10" Padding="20,16" MinHeight="96">
         <Grid>
           <WrapPanel x:Name="EffectPanel" VerticalAlignment="Center">
+            <StackPanel x:Name="WeatherRow" Width="700" Margin="0,0,0,16" Visibility="Collapsed">
+              <TextBlock Text="{local:Tr 'Your city', 'Orașul tău'}" Style="{StaticResource Small}" Margin="0,0,0,5" />
+              <StackPanel Orientation="Horizontal">
+                <TextBox x:Name="CityBox" Width="380" MaxLength="80" KeyDown="CityKeyDown" AutomationProperties.Name="{local:Tr 'Your city', 'Orașul tău'}" />
+                <Button x:Name="FindCityButton" Content="{local:Tr 'Find', 'Caută'}" Click="FindCity" Margin="8,0,0,0" />
+              </StackPanel>
+              <TextBlock x:Name="WeatherStatus" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,8,0,0" />
+              <WrapPanel x:Name="PlaceChoices" Margin="0,6,0,0" />
+            </StackPanel>
             <StackPanel Width="230" Margin="0,0,36,0">
               <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="SpeedText" Style="{StaticResource Small}" /><TextBlock Text="{local:Tr 'Speed', 'Viteză'}" Style="{StaticResource Small}" /></DockPanel>
               <Slider x:Name="SpeedSlider" Minimum="0.2" Maximum="3" SmallChange="0.1" LargeChange="0.25" TickFrequency="0.1" IsSnapToTickEnabled="True" ValueChanged="SpeedChanged" AutomationProperties.Name="{local:Tr 'Speed', 'Viteză'}" />

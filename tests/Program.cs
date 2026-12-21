@@ -32,8 +32,10 @@ static class Program
         var data = Path.Combine(output, "data");
         if (Directory.Exists(data)) Directory.Delete(data, true);
 
+        WeatherSource.Get = FakeOpenMeteo; // the tests never go online
         Layout();
         Effects();
+        WeatherTests();
         Screen();
         Media(data);
         Sound();
@@ -366,6 +368,159 @@ static class Program
             top > 300 && middle > dark + 200 && gathered > dark + 60 && Light(keys[alt]) < gathered / 2);
     }
 
+    // ---- Weather
+
+    static readonly List<string> asked = new();
+    static string forecast = """{"current":{"weather_code":63,"is_day":1,"temperature_2m":4.6,"wind_speed_10m":12.5}}""";
+    static bool offline;
+
+    static Task<string> FakeOpenMeteo(string url)
+    {
+        lock (asked) asked.Add(url);
+        if (offline) throw new System.Net.Http.HttpRequestException("offline");
+        if (url.StartsWith("https://geocoding-api.open-meteo.com/v1/search?"))
+            return Task.FromResult(url.Contains("name=Nowhere") ? "{}" : """
+                {"results":[{"name":"Chișinău","latitude":47.00556,"longitude":28.8575,"country":"Moldova","admin1":"Chișinău Municipality"},
+                            {"name":"Chișinău","latitude":46.3,"longitude":29.1,"country":"Moldova","admin1":"Ștefan Vodă"}]}
+                """);
+        if (url.StartsWith("https://api.open-meteo.com/v1/forecast?")) return Task.FromResult(forecast);
+        throw new System.Net.Http.HttpRequestException("not Open-Meteo: " + url);
+    }
+
+    static int Asked() { lock (asked) return asked.Count; }
+
+    static void WeatherTests()
+    {
+        Check("weather codes: 0 clear, 2 partly cloudy, 3 cloudy, 45 fog, 53 drizzle, 65 heavy rain, 71 light snow, 95 storm",
+            WeatherSource.FromCode(0) == (Sky.Clear, 0) && WeatherSource.FromCode(2).Item1 == Sky.PartlyCloudy && WeatherSource.FromCode(3).Item1 == Sky.Cloudy
+            && WeatherSource.FromCode(45).Item1 == Sky.Fog && WeatherSource.FromCode(53) == (Sky.Drizzle, .6) && WeatherSource.FromCode(65) == (Sky.Rain, 1)
+            && WeatherSource.FromCode(71) == (Sky.Snow, .3) && WeatherSource.FromCode(95).Item1 == Sky.Storm && WeatherSource.FromCode(12345).Item1 == Sky.Cloudy);
+
+        var found = WeatherSource.Search("Chisinau").Result;
+        Check($"a city search lists every match with its region ({string.Join(" | ", found.Select(f => f.Name))})",
+            found.Count == 2 && found[0].Name == "Chișinău, Chișinău Municipality, Moldova" && found[1].Name == "Chișinău, Ștefan Vodă, Moldova" && found[0].Latitude == 47.00556);
+        Check("an unknown city finds nothing", WeatherSource.Search("Nowhere").Result.Count == 0);
+
+        var source = new WeatherSource();
+        int before = Asked();
+        Check("without a city nothing is asked", source.Latest() == null && Asked() == before);
+        source.Place = found[0];
+        source.Latest();
+        for (int i = 0; i < 50 && source.Known == null; i++) Thread.Sleep(20);
+        string url;
+        lock (asked) url = asked[^1];
+        Check($"the weather is fetched once with the coordinates only ({url})", source.Known is { Sky: Sky.Rain, Strength: .6, Day: true } && Asked() == before + 1
+            && url == "https://api.open-meteo.com/v1/forecast?latitude=47.0056&longitude=28.8575&current=weather_code,is_day,temperature_2m,wind_speed_10m");
+        for (int i = 0; i < 20; i++) source.Latest();
+        Thread.Sleep(100);
+        Check("and not again for the next 15 minutes", Asked() == before + 1);
+        Check($"in words: {source.Known!.Describe()}", source.Known.Describe() == "Rain, 5 °C");
+        Lang.Current.Romanian = true;
+        Check($"and in Romanian: {source.Known!.Describe()}", source.Known.Describe() == "Ploaie, 5 °C" && (source.Known with { Strength = .3 }).Describe() == "Ploaie slabă, 5 °C");
+        Lang.Current.Romanian = false;
+
+        var lost = new WeatherSource();
+        offline = true;
+        lost.Place = found[1];
+        lost.Latest();
+        for (int i = 0; i < 50 && lost.Problem == null; i++) Thread.Sleep(20);
+        int tries = Asked();
+        lost.Latest();
+        Thread.Sleep(100);
+        offline = false;
+        Check("without internet it says so and waits before trying again", lost.Problem != null && lost.Known == null && Asked() == tries);
+
+        var keys = new Rgb[Keys.Count];
+        double Light(Rgb c) => c.R + c.G + c.B;
+        (double Mean, double Brightest, double Spread, int Changed) Watch(Weather e, double seconds)
+        {
+            double mean = 0, brightest = 0, spread = 0;
+            int changed = 0, frames = (int)(seconds * 30);
+            var was = new Rgb[Keys.Count];
+            for (int f = 0; f < frames; f++)
+            {
+                keys.CopyTo(was, 0);
+                e.Render(f / 30.0, keys);
+                double m = keys.Average(Light);
+                mean += m / frames;
+                brightest = Math.Max(brightest, m);
+                spread += Math.Sqrt(keys.Average(k => (Light(k) - m) * (Light(k) - m))) / frames;
+                if (f > 0 && !keys.SequenceEqual(was)) changed++;
+            }
+            return (mean, brightest, spread, changed);
+        }
+        Weather With(Sky sky, bool day, double strength = .6) => new() { Look = () => new WeatherNow(sky, strength, day, 10, 15, DateTime.UtcNow) };
+
+        var sunny = With(Sky.Clear, true);
+        sunny.Render(0, keys);
+        Rgb f12 = keys[Keys.IndexOf("F12")], ctrl = keys[Keys.IndexOf("LCtrl")];
+        Check($"a clear day is blue with the sun in the top right corner (F12 {f12}, Ctrl {ctrl})", f12.R > 200 && f12.G > 150 && ctrl.B > 200 && ctrl.R < 150);
+        var night = Watch(With(Sky.Clear, false), 4);
+        Check($"a clear night is dark with twinkling stars (mean {night.Mean:0}, spread {night.Spread:0})", night.Mean < 140 && night.Spread > 60 && night.Changed > 100);
+        var rain = Watch(With(Sky.Rain, true), 6);
+        var cloudy = Watch(With(Sky.Cloudy, true), 6);
+        Check($"rain falls over a grey sky ({rain.Changed} of 179 frames change; spread {rain.Spread:0})", rain.Changed > 170 && rain.Spread > 40);
+        var heavy = Watch(With(Sky.Rain, true, 1), 6);
+        var light = Watch(With(Sky.Rain, true, .3), 6);
+        Check($"heavy rain has more drops than light rain ({heavy.Spread:0} vs {light.Spread:0})", heavy.Spread > light.Spread);
+        Check($"clouds drift (cloudy: {cloudy.Changed} of 179 frames change)", cloudy.Changed > 150 && cloudy.Spread > 15);
+        var snow = With(Sky.Snow, false);
+        int white = 0;
+        for (int f = 0; f < 180; f++) { snow.Render(f / 30.0, keys); white = Math.Max(white, keys.Count(k => k.R > 200 && k.G > 200 && k.B > 200)); }
+        Check($"snow falls in white flakes ({white} keys at once)", white >= 4);
+        var fog = Watch(With(Sky.Fog, true), 6);
+        Check($"fog is pale and soft (mean {fog.Mean:0}, spread {fog.Spread:0})", fog.Mean > 380 && fog.Spread < 40);
+        var storm = Watch(With(Sky.Storm, false), 15);
+        Check($"a thunderstorm is dark, with lightning (mean {storm.Mean:0}, brightest {storm.Brightest:0})", storm.Mean < 150 && storm.Brightest > 350);
+        var waiting = Watch(new Weather { Look = () => null }, 4);
+        Check($"without weather it breathes slowly in blue (brightest {waiting.Brightest:0}, mean {waiting.Mean:0})", waiting.Changed > 100 && waiting.Brightest - waiting.Mean > 15);
+
+        WeatherNow now = new(Sky.Clear, 0, true, 10, 15, DateTime.UtcNow);
+        var turning = new Weather { Look = () => now };
+        turning.Render(0, keys);
+        int jump = 0;
+        for (int f = 1; f < 150; f++)
+        {
+            if (f == 30) now = now with { Sky = Sky.Rain };
+            var was = keys.ToArray();
+            turning.Render(f / 30.0, keys);
+            if (f > 30 && f < 34) for (int i = 0; i < keys.Length; i++) jump = Math.Max(jump, (int)Math.Abs(Light(keys[i]) - Light(was[i])));
+        }
+        Check($"a change of weather glides in (at most {jump} of 765 in a frame) and settles ({keys.Average(Light):0})", jump < 60 && keys.Average(Light) < 300);
+    }
+
+    static void WeatherPage(Window w, ListBox effects, string folder)
+    {
+        var weather = effects.Items.Cast<KeyEffect>().Single(e => e is Weather);
+        effects.SelectedItem = weather;
+        Go(w, "Effect");
+        Pump(.2);
+        var row = (FrameworkElement)w.FindName("WeatherRow");
+        var city = (TextBox)w.FindName("CityBox");
+        var status = (TextBlock)w.FindName("WeatherStatus");
+        Check("the Weather page asks for the city", row.IsVisible && city.Text == "" && status.Text.StartsWith("Type your city"));
+        Shot(w, "weather-empty");
+
+        city.Text = "Nowhere";
+        ((Button)w.FindName("FindCityButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump(.3);
+        Check($"a city that does not exist is said so ({status.Text})", status.Text.StartsWith("No city called") && WeatherSource.Shared.Place == null);
+
+        city.Text = "Chisinau";
+        city.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(city), 0, System.Windows.Input.Key.Enter) { RoutedEvent = UIElement.KeyDownEvent });
+        Pump(1.2);
+        var choices = All<RadioButton>((DependencyObject)w.FindName("PlaceChoices")).ToList();
+        Check($"Enter finds the city and the weather follows ({status.Text})", city.Text == "Chișinău, Chișinău Municipality, Moldova" && choices.Count == 2 && choices[0].IsChecked == true
+            && status.Text.StartsWith("Chișinău, Chișinău Municipality, Moldova: Rain, 5 °C. Updated at ") && status.Text.EndsWith("Not the right one? Pick another:"));
+        Shot(w, "weather");
+        choices[1].IsChecked = true;
+        Pump(1.2);
+        ((MainWindow)w).GetType().GetMethod("SaveNow", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(w, null);
+        Check("picking another city keeps it", WeatherSource.Shared.Place?.Latitude == 46.3 && city.Text == "Chișinău, Ștefan Vodă, Moldova"
+            && new Store(folder).LoadSettings().WeatherPlace == WeatherSource.Shared.Place);
+        Go(w, "Effects");
+    }
+
     static void Sheet()
     {
         const double s = 15, cell = Keys_ * s + 14, row = 6.25 * s + 14;
@@ -531,6 +686,7 @@ static class Program
             && effects.ItemContainerStyle != null && new Settings().EffectView == "cards");
         Shot(w, "effects");
         Pages(w, effects);
+        WeatherPage(w, effects, folder);
         Go(w, "Effect");
         foreach (KeyEffect e in effects.Items)
         {
@@ -1027,7 +1183,7 @@ static class Program
 
     static void Languages(Window w, ListBox effects, string folder)
     {
-        static bool RomanianIn(IEnumerable<string> texts) => texts.Any(t => t != "Română" && t.IndexOfAny("ăâîșțĂÂÎȘȚ".ToCharArray()) >= 0);
+        static bool RomanianIn(IEnumerable<string> texts) => texts.Any(t => t != "Română" && !t.Contains("Chișinău") && t.IndexOfAny("ăâîșțĂÂÎȘȚ".ToCharArray()) >= 0);
         var panel = (FrameworkElement)w.FindName("SettingsPanel");
         Call(w, "ShowSettings");
         Go(w, "Effect");
@@ -1046,7 +1202,7 @@ static class Program
         Language(w, "Romanian");
         var romanian = Texts(w).Concat(Texts(panel)).ToList();
         var same = romanian.Where(t => t.Any(char.IsLetter) && t.Length > 1 && english.Contains(t)).Distinct().ToList();
-        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "English" or "Română"));
+        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "English" or "Română" || t.StartsWith("Chișinău"))); // the city found for Weather is a name, not text
         Check("the chosen effect stays", effects.SelectedItem == picked && ((TextBlock)w.FindName("EffectTitle")).Text == "Urme de taste");
         Shot(w, "main-ro");
         Go(w, "Effects");

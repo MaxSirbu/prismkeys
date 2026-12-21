@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         }
 
         settings.Favorites ??= new();
+        WeatherSource.Shared.Place = settings.WeatherPlace;
         order = CompleteOrder(settings.Order);
         foreach (var e in effects) e.Favorite = settings.Favorites.Contains(e.Id);
         settings.Used ??= new();
@@ -190,6 +191,13 @@ public partial class MainWindow : Window
             SpeedSlider.Value = effect.Speed;
             ShowSpeed();
             ShowColorSlots();
+            WeatherRow.Visibility = effect is Weather ? Visibility.Visible : Visibility.Collapsed;
+            if (effect is Weather)
+            {
+                CityBox.Text = settings.WeatherPlace?.Name ?? "";
+                PlaceChoices.Children.Clear();
+                ShowWeather();
+            }
         }
         loading = false;
         settings.Selected = own ? AnimationKey(animation!) : effect!.Id;
@@ -476,6 +484,72 @@ public partial class MainWindow : Window
         if (menuFor == null) return;
         EffectList.SelectedItem = menuFor;
         ShowPage(Page.Effect);
+    }
+
+    // ---- the city of the Weather effect
+
+    bool otherPlaces; // the last search found more than one city
+
+    void CityKeyDown(object s, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        FindCity(s, e);
+        e.Handled = true;
+    }
+
+    async void FindCity(object s, RoutedEventArgs e)
+    {
+        var name = CityBox.Text.Trim();
+        if (name.Length == 0) { CityBox.Focus(); return; }
+        FindCityButton.IsEnabled = false;
+        PlaceChoices.Children.Clear();
+        WeatherStatus.Text = Lang.T("Looking for the city…", "Caut orașul…");
+        otherPlaces = false;
+        List<WeatherPlace> found;
+        try { found = await WeatherSource.Search(name); }
+        catch (Exception x) when (x is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            WeatherStatus.Text = Lang.T("Could not reach Open-Meteo. Check the internet connection and try again.", "Nu am putut ajunge la Open-Meteo. Verifică internetul și încearcă din nou.");
+            return;
+        }
+        finally { FindCityButton.IsEnabled = true; }
+
+        if (found.Count == 0)
+        {
+            WeatherStatus.Text = Lang.T($"No city called “{name}” was found. Try writing it another way.", $"Nu am găsit orașul „{name}”. Încearcă să-l scrii altfel.");
+            return;
+        }
+        PickPlace(found[0]);
+        if (found.Count == 1) return;
+        otherPlaces = true;
+        foreach (var place in found)
+        {
+            var choice = new RadioButton { Content = place.Name, GroupName = "Place", IsChecked = place == found[0], Margin = new Thickness(0, 0, 6, 6) };
+            choice.Checked += (_, _) => PickPlace(place);
+            PlaceChoices.Children.Add(choice);
+        }
+        ShowWeather();
+    }
+
+    void PickPlace(WeatherPlace place)
+    {
+        settings.WeatherPlace = place;
+        WeatherSource.Shared.Place = place;
+        CityBox.Text = place.Name;
+        QueueSave();
+        ShowWeather();
+    }
+
+    void ShowWeather()
+    {
+        var source = WeatherSource.Shared;
+        string text = source.Place is not { } place
+            ? Lang.T("Type your city and press Find. Until then the keyboard breathes slowly in blue.", "Scrie orașul și apasă Caută. Până atunci tastatura respiră încet în albastru.")
+            : source.Problem ?? (source.Known is { } now
+                ? Lang.T($"{place.Name}: {now.Describe()}. Updated at {now.Fetched.ToLocalTime():HH:mm}.", $"{place.Name}: {now.Describe()}. Actualizat la {now.Fetched.ToLocalTime():HH:mm}.")
+                : Lang.T($"Getting the weather in {place.Name}…", $"Aflu vremea din {place.Name}…"));
+        if (otherPlaces && PlaceChoices.Children.Count > 1) text += " " + Lang.T("Not the right one? Pick another:", "Nu e cel bun? Alege altul:");
+        if (WeatherStatus.Text != text) WeatherStatus.Text = text;
     }
 
     // ---- effect settings
@@ -1104,6 +1178,7 @@ public partial class MainWindow : Window
             : player.Link == LinkState.Sending ? (Lang.T("Running on the keyboard", "Rulează pe tastatură"), new Rgb(0x5B, 0xD1, 0x6E))
             : (Lang.T("Looking for the keyboard on the cable…", "Caut tastatura pe cablu…"), new Rgb(0xF2, 0xB7, 0x2F));
         StatusText.Text = notice != null && DateTime.Now < noticeUntil ? notice : text;
+        if (WeatherRow.IsVisible) ShowWeather(); // the weather arrives in the background
         StatusText.ToolTip = StatusText.Text;
         StatusDot.Fill = KeyboardView.Solid(color);
         tray?.Update(live, text);

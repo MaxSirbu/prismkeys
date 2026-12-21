@@ -107,6 +107,7 @@ public sealed class Settings
     public List<string> Favorites { get; set; } = new(); // effect ids; they keep their place in the list
     public List<string> Order { get; set; } = new(); // all effect ids once the user has moved one; empty means the usual order
     public Dictionary<string, EffectSettings> Effects { get; set; } = new();
+    public WeatherPlace? WeatherPlace { get; set; } // the city the Weather effect shows, as the user picked it
     public sealed record EffectSettings(double Speed, string[] Colors);
     public sealed record EffectUse(DateTime Last, int Count);
 }
