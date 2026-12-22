@@ -44,9 +44,9 @@ public abstract class KeyEffect : ILightSource, System.ComponentModel.INotifyPro
         {
             new ChristmasWave(), new TwinkleLights(), new Snow(), new Fireworks(),
             new RainbowWave(), new Vortex(), new Aurora(), new Plasma(), new TwinWaves(),
-            new Sunrise(), new Eclipse(), new Rain(), new Fire(), new Fireplace(), new Candle(), new Stars(), new Pulse(), new Heartbeat(), new Love(), new Scanner(), new BrokenNeon(), new DiscoBall(), new BouncingBall(), new Snake(), new Clock(), new Weather(), new ScreenColors(), new Equalizer(), new MusicPulse(),
-            new Ripple(), new ColorWaves(), new KeyTrails(), new Crossfire(), new Lightning(), new DarkLightning(), new Sparks(), new PaintSplash(), new SoapBubbles(), new Dominoes(), new Magnet(),
-            new Water(), new Gravity(), new BlackHoles(), new HeatMap(), new TodaysMap(), new Vowels(), new Eraser(), new ExplosiveEnter(), new WordTrail(), new Speedometer(),
+            new Sunrise(), new Eclipse(), new Rain(), new Fire(), new Fireplace(), new Stars(), new Pulse(), new Heartbeat(), new Love(), new Scanner(), new BrokenNeon(), new DiscoBall(), new BouncingBall(), new Snake(), new Clock(), new Weather(), new ScreenColors(), new Equalizer(), new MusicPulse(),
+            new Ripple(), new ColorWaves(), new KeyTrails(), new Crossfire(), new Lightning(), new DarkLightning(), new Sparks(), new PaintSplash(), new SoapBubbles(), new Magnet(),
+            new Water(), new Gravity(), new BlackHoles(), new HeatMap(), new TodaysMap(), new Eraser(), new ExplosiveEnter(), new WordTrail(), new Speedometer(),
         };
 
     /// <summary>Fractional part, always in [0, 1).</summary>

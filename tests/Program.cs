@@ -333,38 +333,13 @@ static class Program
         for (int f = 0; f < 60 * 30; f++) { disco.Render(f / 60.0, keys); for (int i = 0; i < keys.Length; i++) reached[i] |= Light(keys[i]) > 150; }
         Check($"Disco ball: in 30 s the spots pass over {reached.Count(x => x)} of {Keys.Count} keys", reached.Count(x => x) >= 76);
 
-        int Jump(KeyEffect e, double seconds)
-        {
-            int most = 0;
-            e.Render(0, keys);
-            for (int f = 1; f < seconds * 60; f++)
-            {
-                var was = keys.ToArray();
-                e.Render(f / 60.0, keys);
-                for (int i = 0; i < keys.Length; i++) most = Math.Max(most, Math.Abs(keys[i].R - was[i].R) + Math.Abs(keys[i].G - was[i].G) + Math.Abs(keys[i].B - was[i].B));
-            }
-            return most;
-        }
-        int calm = Jump(new Candle(), 60);
-        Check($"Candle: very quiet, no key changes by more than {calm} of 765 in a frame; bright in the middle only", calm < 25 && Light(At("H")) > 250 && Light(At("Esc")) < 40 && Light(At("PgDn")) < 40);
-        Jump(new Fireplace(), 1);
+        Play(new Fireplace(), 0, 1);
         double Row(double y) => Enumerable.Range(0, Keys.Count).Where(i => Keys.All[i].Y == y).Average(i => Light(keys[i]));
         Check($"Fireplace: embers glow at the bottom ({Row(5.25):0}) and the top stays dark ({Row(0):0})", Row(5.25) > 150 && Row(0) < 40);
         var fire = new Fireplace();
         int sparks = 0;
         for (int f = 0; f < 60 * 60; f++) { fire.Render(f / 60.0, keys); if (Enumerable.Range(0, Keys.Count).Any(i => Keys.All[i].Y < 2.5 && Light(keys[i]) > 250)) sparks++; }
         Check($"Fireplace: sparks are rare (seen above the embers {sparks / 36.0:0}% of the time)", sparks is > 100 and < 1800);
-
-        var domino = new Dominoes();
-        Check("Dominoes: the line passes every key once", Dominoes.Line.Order().SequenceEqual(Enumerable.Range(0, Keys.Count)));
-        domino.Render(0, keys);
-        Type(domino, .01, "G");
-        Play(domino, .02, .2);
-        Check("Dominoes: the neighbors fall first, on both sides", At("F") != domino.Colors[0] && At("H") != domino.Colors[0] && At("Esc") == domino.Colors[0] && At("Space") == domino.Colors[0]);
-        bool esc = false, right = false;
-        for (int f = 12; f < 180; f++) { domino.Render(f / 60.0, keys); esc |= At("Esc") != domino.Colors[0]; right |= At("Right") != domino.Colors[0]; }
-        Play(domino, 3, 6);
-        Check("Dominoes: the whole keyboard falls, then stands up again", esc && right && keys.All(c => c == domino.Colors[0]));
 
         var bubbles = new SoapBubbles();
         bubbles.Render(0, keys);
@@ -400,13 +375,6 @@ static class Program
         day = day.AddHours(1);
         Play(map, 4, 10);
         Check("Today's map: a new day starts from nothing", keys.All(c => Math.Abs(Light(c) - Light(map.Colors[3])) < 4));
-
-        var vowels = new Vowels();
-        vowels.Render(0, keys);
-        Type(vowels, .01, "A");
-        Type(vowels, .02, "P");
-        Type(vowels, .03, "5");
-        Check($"Vowels and consonants: A {At("A")}, P {At("P")} and 5 {At("5")} have their own colors", At("A").R > 200 && At("A").B < 40 && At("P").B > 200 && At("P").R < 40 && Math.Abs(At("5").R - At("5").B) < 40 && At("5").R > 100);
 
         var eraser = new Eraser();
         eraser.Render(0, keys);

@@ -140,36 +140,6 @@ public sealed class DiscoBall : KeyEffect
     static byte Byte(double v) => (byte)Math.Round(Math.Clamp(v, 0, 255));
 }
 
-/// <summary>One small flame in a dark room. It hardly moves; only its glow breathes a little.</summary>
-public sealed class Candle : KeyEffect
-{
-    const double Foot = 5.1, Tall = 4.1; // where the flame stands and how high it is
-
-    public override string Id => "candle";
-    public override string Name => Lang.T("Candle", "Lumânare");
-    public override string About => Lang.T("One small, very quiet flame in the middle, with a warm glow around it.", "O flacără mică și foarte liniștită în mijloc, cu o lumină caldă în jur.");
-    public override (string, Rgb)[] ColorSlots => new[] { (Lang.T("Flame", "Flacără"), new Rgb(255, 120, 10)), (Lang.T("Room", "Cameră"), new Rgb(6, 1, 0)) };
-
-    public override void Render(double time, Span<Rgb> keys)
-    {
-        double breath = Noise.At(time * .55, 2), tall = Tall * (.9 + .16 * breath), lean = (Noise.At(time * .4, 8) - .5) * 1.5;
-        for (int i = 0; i < keys.Length; i++)
-        {
-            var k = Keys.All[i];
-            double up = (Foot - k.CenterY) / tall; // 0 at the wick, 1 at the tip
-            double x = 6.9 + lean * Math.Max(0, up) * Math.Max(0, up);
-            double off = Math.Max(0, Math.Abs(k.CenterX - x) - (k.W - 1) / 2);
-            double dy = k.CenterY - 3.6, far = Math.Sqrt(off * off + dy * dy * 1.3);
-            var c = Rgb.Lerp(Colors[1], Colors[0], (.3 + .1 * breath) * Math.Exp(-far * far / 9)); // the glow
-
-            double wide = up is < -.12 or > 1.12 ? 0 : 1.25 * Math.Pow(Math.Clamp(1.12 - up, 0, 1), .7) * Math.Min(1, (up + .5) / .6);
-            double flame = wide == 0 ? 0 : Math.Clamp((wide - off) / .7 + .15, 0, 1) * Math.Min(1, wide * 2.5); // the tip appears softly
-            var body = Rgb.Lerp(Colors[0], new Rgb(255, 215, 110), Math.Clamp(1.1 - off * 1.1 - Math.Abs(up - .35), 0, 1)); // brightest in its heart
-            keys[i] = Rgb.Lerp(c, body, flame);
-        }
-    }
-}
-
 /// <summary>Embers that glow and fade slowly on the lower rows, with a spark flying up now and then.</summary>
 public sealed class Fireplace : SteppedEffect
 {

@@ -6,7 +6,6 @@ static class Typing
     public static readonly int Space = Keys.IndexOf("Space"), Enter = Keys.IndexOf("Enter"), Backspace = Keys.IndexOf("Backspace");
 
     public static bool IsLetter(int key) => Keys.All[key].Vk is >= 'A' and <= 'Z';
-    public static bool IsVowel(int key) => Keys.All[key].Vk is 'A' or 'E' or 'I' or 'O' or 'U';
 
     /// <summary>Keys that put a character on the screen, other than Space.</summary>
     public static bool IsCharacter(int key) => IsLetter(key) || Keys.All[key].Vk is >= '0' and <= '9' or >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDE;
@@ -16,67 +15,6 @@ static class Typing
     {
         double dx = Math.Max(0, Math.Abs(k.CenterX - x) - (k.W - 1) / 2), dy = k.CenterY - y;
         return Math.Sqrt(dx * dx + dy * dy);
-    }
-}
-
-/// <summary>All keys stand in one long winding line. The key pressed knocks over its neighbours on both sides, and later they stand up again.</summary>
-public sealed class Dominoes : ReactiveEffect
-{
-    const double Between = .034, Down = 1.5, Rise = .7; // seconds from one tile to the next, lying down, and getting up
-
-    /// <summary>The line the tiles stand in: left to right on one row, back on the next.</summary>
-    internal static readonly int[] Line = Enumerable.Range(0, Keys.Count).GroupBy(i => Keys.All[i].Y).OrderBy(r => r.Key)
-        .SelectMany((r, n) => n % 2 == 0 ? r.OrderBy(i => Keys.All[i].X) : r.OrderByDescending(i => Keys.All[i].X)).ToArray();
-
-    readonly double[] fell = new double[Keys.Count];
-    readonly List<(int At, int Way, double Next)> falling = new();
-
-    public override string Id => "domino";
-    public override string Name => Lang.T("Dominoes", "Domino");
-    public override string About => Lang.T("Every key you press knocks over its neighbors, one after the other, all along the keyboard. Then they stand up again.",
-        "Fiecare tastă apăsată își răstoarnă vecinele, una după alta, pe toată tastatura. Apoi se ridică la loc.") + Privacy;
-    public override (string, Rgb)[] ColorSlots => new[]
-        { (Lang.T("Standing", "În picioare"), new Rgb(0, 90, 255)), (Lang.T("Falling", "În cădere"), new Rgb(255, 150, 0)), (Lang.T("Down", "Căzute"), new Rgb(3, 2, 16)) };
-
-    protected override void Clear()
-    {
-        Array.Fill(fell, -100);
-        falling.Clear();
-    }
-
-    bool Stands(int key, double time) => time - fell[key] > Down + Rise * .5;
-
-    protected override void Pressed(int key, double time)
-    {
-        fell[key] = time;
-        int at = Array.IndexOf(Line, key);
-        falling.Add((at, 1, time + Between));
-        falling.Add((at, -1, time + Between));
-    }
-
-    protected override void Draw(double time, double dt, Span<Rgb> keys)
-    {
-        for (int n = falling.Count - 1; n >= 0; n--)
-        {
-            var (at, way, next) = falling[n];
-            bool goes = true;
-            while (goes && next <= time)
-            {
-                at += way;
-                goes = at >= 0 && at < Line.Length && Stands(Line[at], next); // a tile that is already down stops it
-                if (goes) fell[Line[at]] = next;
-                next += Between;
-            }
-            if (goes) falling[n] = (at, way, next); else falling.RemoveAt(n);
-        }
-
-        for (int i = 0; i < keys.Length; i++)
-        {
-            double since = time - fell[i];
-            keys[i] = since < .06 ? Rgb.Lerp(Colors[0], Colors[1], since / .06)
-                : since < Down ? Rgb.Lerp(Colors[2], Colors[1], Math.Exp(-(since - .06) * 6))
-                : Rgb.Lerp(Colors[2], Colors[0], Noise.Smooth(Math.Min(1, (since - Down) / Rise)));
-        }
     }
 }
 
@@ -242,51 +180,6 @@ public sealed class TodaysMap : ReactiveEffect
             var c = s < .22 ? Rgb.Lerp(Colors[3], Colors[0], s / .22) : s < .65 ? Rgb.Lerp(Colors[0], Colors[1], (s - .22) / .43) : Rgb.Lerp(Colors[1], Colors[2], (s - .65) / .35);
             keys[i] = Rgb.Lerp(c, new Rgb(255, 255, 255), flash[i] * .6);
             flash[i] *= Math.Exp(-dt * 5);
-        }
-    }
-}
-
-/// <summary>Vowels light up in one colour, consonants in another and all other keys in a third.</summary>
-public sealed class Vowels : ReactiveEffect
-{
-    readonly double[,] glow = new double[3, Keys.Count]; // by kind of key, so neighbours of both kinds can mix
-
-    public override string Id => "vowels";
-    public override string Name => Lang.T("Vowels and consonants", "Vocale și consoane");
-    public override string About => Lang.T("Vowels light up in one color, consonants in another and all other keys in a third.", "Vocalele se aprind într-o culoare, consoanele în alta, iar restul tastelor în a treia.") + Privacy;
-    public override (string, Rgb)[] ColorSlots => new[]
-    {
-        (Lang.T("Vowels", "Vocale"), new Rgb(255, 60, 0)), (Lang.T("Consonants", "Consoane"), new Rgb(0, 130, 255)),
-        (Lang.T("Other keys", "Alte taste"), new Rgb(150, 150, 170)), (Lang.T("Background", "Fundal"), new Rgb(3, 3, 12)),
-    };
-
-    protected override void Clear() => Array.Clear(glow);
-
-    protected override void Pressed(int key, double time)
-    {
-        int kind = Typing.IsVowel(key) ? 0 : Typing.IsLetter(key) ? 1 : 2;
-        for (int i = 0; i < Keys.Count; i++)
-        {
-            double near = i == key ? 1 : .4 * Math.Max(0, 1 - Distance(Keys.All[i], Keys.All[key]) / 2.1);
-            glow[kind, i] = Math.Max(glow[kind, i], near);
-            if (i == key) for (int other = 0; other < 3; other++) if (other != kind) glow[other, i] = 0; // the key itself always shows its own colour
-        }
-    }
-
-    protected override void Draw(double time, double dt, Span<Rgb> keys)
-    {
-        double fade = Math.Exp(-dt * .6);
-        for (int i = 0; i < keys.Length; i++)
-        {
-            var c = Colors[3];
-            double sum = glow[0, i] + glow[1, i] + glow[2, i];
-            if (sum > .002)
-            {
-                double Mix(Func<Rgb, byte> part) => (glow[0, i] * part(Colors[0]) + glow[1, i] * part(Colors[1]) + glow[2, i] * part(Colors[2])) / sum;
-                c = Rgb.Lerp(c, new((byte)Mix(x => x.R), (byte)Mix(x => x.G), (byte)Mix(x => x.B)), Math.Max(glow[0, i], Math.Max(glow[1, i], glow[2, i])));
-            }
-            keys[i] = c;
-            for (int kind = 0; kind < 3; kind++) glow[kind, i] *= fade;
         }
     }
 }

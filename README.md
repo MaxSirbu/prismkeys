@@ -15,7 +15,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Features
 
-- **50 effects.** 29 play by themselves, such as Christmas wave, Snowfall, an Eclipse, a Fireplace, the Weather in your city, a Clock on the number row and a Snake game that plays itself. 21 react to the keys you press, such as Lightning, Water, Dominoes, Soap bubbles, a Word trail and an Explosive Enter.
+- **47 effects.** 28 play by themselves, such as Christmas wave, Snowfall, an Eclipse, a Fireplace, the Weather in your city, a Clock on the number row and a Snake game that plays itself. 19 react to the keys you press, such as Lightning, Water, Soap bubbles, a Word trail and an Explosive Enter.
 - **Music.** Two effects follow the sound your computer plays: an Equalizer and a Music pulse.
 - **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Device.cs` | The only code that talks to the keyboard |
 | `src/PrismKeys/Keys.cs` | Position and LED index of every key |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
-| `src/PrismKeys/LightEffects.cs` | Eclipse, neon, disco ball, candle and fireplace |
+| `src/PrismKeys/LightEffects.cs` | Eclipse, neon, disco ball and fireplace |
 | `src/PrismKeys/KeyEffects.cs`, `TypingEffects.cs` | Effects that react to keys |
 | `src/PrismKeys/MusicEffects.cs`, `Sound.cs` | The music effects, and how they listen |
 | `src/PrismKeys/MediaImport.cs` | Turning a GIF or a video into an animation |
