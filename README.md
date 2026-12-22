@@ -6,12 +6,21 @@ Custom per-key RGB animations and key-reactive effects for your keyboard, on Win
 
 ## Supported keyboards
 
-| Keyboard | Connection | Status |
+| Keyboard | Through | Status |
 |---|---|---|
-| Aula F75 (USB `258A:010C`) | Cable | Works |
-| Aula F75 | 2.4 GHz, Bluetooth | Not supported |
+| Aula F75 (USB `258A:010C`) | Its cable | **Tested on the real keyboard** |
+| Aula F75 KR, F87 Pro, F99; Leobog Hi75C Pro; Redragon K686 Eisa Pro; Kreo Swarm (same USB number) | Their cable | Made from documentation |
+| Any keyboard with Windows Dynamic Lighting | USB, nothing else needed | Made from documentation |
+| Keyboards with Vial firmware and per-key lights | USB, nothing else needed | Made from documentation |
+| Keyboards that [OpenRGB](https://openrgb.org) lists, among them models from Akko, Epomaker, Attack Shark, Skyloong, Valkyrie, Anne Pro, Ducky, Keychron, Corsair, HyperX, Asus and Wooting | OpenRGB, open and with its SDK server started | Made from documentation |
+| Razer | Razer Synapse with Chroma Connect | Made from documentation |
+| SteelSeries Apex, per-key models | SteelSeries GG | Made from documentation |
+| Logitech G, per-key models | Logitech G HUB | Made from documentation |
+| Aula over 2.4 GHz or Bluetooth | | Not supported |
 
-The goal is to support every RGB keyboard. Today it is only the one above.
+"Made from documentation" means it was checked only against simulated keyboards that follow the maker's or the project's description. If yours does not work, or its keys are in the wrong place, please [open an issue](https://github.com/MaxSirbu/prismkeys/issues) with its exact name.
+
+PrismKeys finds the keyboard by itself, draws it with its own keys and fits every effect to it, from a number pad to a full-size board, ANSI or ISO. In **Settings** you can pick another keyboard, or correct its shape.
 
 ## Features
 
@@ -37,19 +46,20 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 You need Windows 10 or 11 (64-bit).
 
 1. Download `PrismKeys.exe` from the [latest release](https://github.com/MaxSirbu/prismkeys/releases/latest). There is nothing to install. The file is not signed, so Windows may show a warning the first time you open it.
-2. Connect the keyboard with its cable.
-3. Close the Aula software completely, including its icon next to the clock.
+2. Connect the keyboard with its cable. If the table above names a program for it, open that program.
+3. For an Aula, close the Aula software completely, including its icon next to the clock.
 4. Open PrismKeys, choose an effect and press **Start on keyboard**.
 
 The animation plays while PrismKeys is running. When it stops, the keyboard goes back to its own effect.
 
 ## Good to know
 
-- **It does not change the keyboard.** PrismKeys only asks for the model and sends live colors, which the keyboard does not store. It never touches the firmware.
+- **It does not change the keyboard.** PrismKeys only asks a keyboard what it is and sends live colors, which are not stored. It never touches the firmware, and sends nothing to a device that does not say it is one of the kinds above.
+- **If Windows or another program also controls the lights**, the two will fight over them. For Dynamic Lighting, turn off *Use Dynamic Lighting on my devices* in Windows Settings if the colors flicker.
 - **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere. Today's map counts how often each key was pressed, not in what order, and forgets it at midnight or when the app closes.
 - **And the sound.** The music effects listen to what goes to your speakers, never to the microphone, and only while they are playing. The sound is turned into levels and dropped at once.
 - **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
-- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. Nothing else leaves the computer, and nothing at all while another effect plays.
+- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. OpenRGB and the makers' programs are reached only on this computer. Nothing else leaves it, and nothing at all while another effect plays.
 - Animations and settings are in `Documents\PrismKeys`.
 
 ## For developers
@@ -62,8 +72,11 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 | Path | What it is |
 |---|---|
-| `src/PrismKeys/Device.cs` | The only code that talks to the keyboard |
-| `src/PrismKeys/Keys.cs` | Position and LED index of every key |
+| `src/PrismKeys/KeyboardLinks.cs` | Finding keyboards, their shape, and which key each light belongs to |
+| `src/PrismKeys/AulaLink.cs`, `AulaModels.cs` | The Aula F75 and its relatives |
+| `src/PrismKeys/LampArrayLink.cs`, `VialLink.cs`, `OpenRgbLink.cs`, `MakerLinks.cs` | Dynamic Lighting, Vial, OpenRGB, and Razer, SteelSeries and Logitech |
+| `src/PrismKeys/Hid.cs` | The only code that opens USB devices |
+| `src/PrismKeys/Keys.cs`, `KeyLayout.cs`, `KeyShapes.cs` | The keys, and where they are on every size of keyboard |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
 | `src/PrismKeys/LightEffects.cs` | Eclipse, neon, disco ball and fireplace |
 | `src/PrismKeys/KeyEffects.cs`, `TypingEffects.cs` | Effects that react to keys |
@@ -76,7 +89,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Lang.cs` | Both languages: `Lang.T("English", "Română")` |
 | `tools/test_key.py` | Lights a single key, for diagnosis |
 
-To add an effect, write a `KeyEffect` class and list it in `KeyEffect.CreateAll()`.
+To add an effect, write a `KeyEffect` class and list it in `KeyEffect.CreateAll()`. Take positions from `Keys`, never fixed numbers: the checks run every effect on 36 keyboards.
+
+To add a keyboard of the Aula kind, add a line to `AulaModel.All`. For another kind, write an `IKeyboardLink` and list its `Find` in `KeyboardSearch.Providers`.
 
 Run the checks with the command below. They also save pictures of the window and of every effect to the folder you give. Add `--keyboard 40` to play on the connected keyboard for 40 seconds.
 
@@ -87,9 +102,9 @@ dotnet run -c Release -- <output folder>
 
 ## Credits
 
-The format of the live color packets comes from [OpenRGB](https://openrgb.org), whose Sinowealth driver documents this family of keyboards.
+The format of the live color packets comes from [OpenRGB](https://openrgb.org), whose Sinowealth driver documents this family of keyboards. OpenRGB is also the source of the key maps of the F75's relatives. The key positions in `tests/boards.txt` come from [QMK](https://qmk.fm).
 
-PrismKeys is an independent project. It is not affiliated with or endorsed by Aula.
+PrismKeys is an independent project. It is not affiliated with or endorsed by Aula or any other maker named here.
 
 ## License
 
