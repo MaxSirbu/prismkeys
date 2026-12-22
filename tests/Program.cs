@@ -33,7 +33,8 @@ static partial class Program
         if (Directory.Exists(data)) Directory.Delete(data, true);
 
         WeatherSource.Get = FakeOpenMeteo; // the tests never go online
-        // "--part effects", "--part inputs", "--part keyboards" and "--part window" can run side by side, each with its own output folder
+        if (!args.Contains("--keyboard")) HideRealKeyboards();
+        // "--part effects", "--part inputs", "--part keyboards", "--part links", "--part pictures" and "--part window" can run side by side, each with its own output folder
         int partAt = Array.IndexOf(args, "--part");
         bool Part(string name) => partAt < 0 || args[partAt + 1] == name;
         if (Part("effects"))
@@ -47,6 +48,7 @@ static partial class Program
             Shapes();
             OtherSizes();
         }
+        if (Part("links")) Links();
         if (Part("inputs"))
         {
             Screen();
@@ -58,6 +60,8 @@ static partial class Program
         // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
         if (Part("inputs")) Startup();
+        if (Part("links")) KeyboardSettings(data);
+        if (Part("pictures")) EffectPictures(data);
         if (Part("window")) Window(data);
         int at = Array.IndexOf(args, "--keyboard");
         if (at >= 0) RealKeyboard(double.Parse(args[at + 1]));
@@ -810,6 +814,28 @@ static partial class Program
         finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Autostart.Root, false); }
     }
 
+    /// <summary>A picture of the window with every effect, half a second or more after it starts.</summary>
+    static void EffectPictures(string data)
+    {
+        var w = new MainWindow(new Store(Path.Combine(data, "pictures"))) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -6000, Top = 0, ShowActivated = false, ShowInTaskbar = false };
+        w.Show();
+        var effects = (ListBox)w.FindName("EffectList");
+        WithTestScreen(effects.Items.Cast<KeyEffect>().ToArray());
+        Go(w, "Effect");
+        int shown = 0;
+        foreach (KeyEffect e in effects.Items)
+        {
+            effects.SelectedItem = e;
+            for (int i = 0; i < 4; i++) { (e as IKeyReactive)?.KeyPressed(Keys.IndexOf("GKQ/"[i].ToString())); Pump(.2); }
+            Pump(e.Id == "christmas" ? 1.2 : .2);
+            Shot(w, "effect-" + e.Id);
+            if (((TextBlock)w.FindName("EffectTitle")).Text == e.Name) shown++;
+        }
+        Check($"every effect opens on its page ({shown})", shown == effects.Items.Count);
+        Call(w, "Finish");
+        w.Close();
+    }
+
     static void Window(string data)
     {
         var folder = Path.Combine(data, "window");
@@ -822,15 +848,6 @@ static partial class Program
         Shot(w, "effects");
         Pages(w, effects);
         WeatherPage(w, effects, folder);
-        Go(w, "Effect");
-        foreach (KeyEffect e in effects.Items)
-        {
-            effects.SelectedItem = e;
-            for (int i = 0; i < 4; i++) { (e as IKeyReactive)?.KeyPressed(Keys.IndexOf("GKQ/"[i].ToString())); Pump(.2); }
-            Pump(e.Id == "christmas" ? 1.2 : .2);
-            Shot(w, "effect-" + e.Id);
-        }
-
         Go(w, "Effects");
         effects.ScrollIntoView(effects.Items.Cast<KeyEffect>().Last());
         Pump(.2);

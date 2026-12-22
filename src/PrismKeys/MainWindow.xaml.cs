@@ -98,6 +98,12 @@ public partial class MainWindow : Window
         else EffectList.SelectedItem = effects.FirstOrDefault(e => e.Id == settings.Selected) ?? effects[0];
         ShowPage(Page.Effects);
         started = true;
+        settings.Shapes ??= new();
+        settings.Keyboard ??= KeyboardSearch.Automatic;
+        player.Choice = settings.Keyboard;
+        player.Found += c => Dispatcher.BeginInvoke(() => KeyboardAnswered(c));
+        if (settings.LastKeyboard?.Layout() is { } known) (foundLayout, lastKeyboard) = (known, settings.LastKeyboard.Key);
+        FollowShape();
 
         Board.StrokeStarted += () => { if (animation != null) PushUndo(); };
         Board.KeyTouched += KeyTouched;
@@ -113,6 +119,107 @@ public partial class MainWindow : Window
     }
 
     // ---- another keyboard
+
+    KeyLayout foundLayout = KeyShapes.AulaF75; // as the keyboard described itself, before the user's own choice of shape
+    LinkLed[] foundLeds = Array.Empty<LinkLed>();
+    string lastKeyboard = AulaLink.KeyPrefix + "00CD";
+    List<FoundKeyboard> foundKeyboards = new();
+    bool searching;
+
+    sealed record Choice(string? Key, string Text) { public override string ToString() => Text; }
+
+    /// <summary>The keyboard the shape settings are about.</summary>
+    string ShapeKey => settings.Keyboard == KeyboardSearch.Automatic ? lastKeyboard : settings.Keyboard;
+
+    void KeyboardAnswered(Connection c)
+    {
+        if (finished || player.Connected != c) return;
+        (foundLayout, foundLeds, lastKeyboard) = (c.Link.Layout, c.Link.Leds, c.Found.Key);
+        settings.LastKeyboard = Settings.SavedKeyboard.Of(c.Found.Key, foundLayout);
+        if (!foundKeyboards.Exists(k => k.Key == c.Found.Key)) foundKeyboards.Add(c.Found);
+        FollowShape();
+        QueueSave();
+        UpdateStatus();
+        ShowKeyboard();
+    }
+
+    void FollowShape()
+    {
+        var own = settings.Shapes.GetValueOrDefault(ShapeKey);
+        UseLayout(LinkLayout.Choose(foundLayout, foundLeds, own?.Shape, own?.Iso));
+    }
+
+    void ShowKeyboard()
+    {
+        bool was = loading;
+        loading = true;
+        var keyboards = new List<Choice> { new(KeyboardSearch.Automatic, Lang.T("Automatic", "Automat")) };
+        keyboards.AddRange(foundKeyboards.Select(k => new Choice(k.Key, k.Via == "USB" ? k.Name : $"{k.Name} ({k.Via})")));
+        if (!keyboards.Exists(k => k.Key == settings.Keyboard))
+            keyboards.Add(new(settings.Keyboard, (settings.LastKeyboard?.Key == settings.Keyboard ? settings.LastKeyboard.Name + " " : "") + Lang.T("(not connected)", "(neconectată)")));
+        KeyboardBox.ItemsSource = keyboards;
+        KeyboardBox.SelectedItem = keyboards.Find(k => k.Key == settings.Keyboard);
+
+        var own = settings.Shapes.GetValueOrDefault(ShapeKey);
+        var shapes = new List<Choice> { new(null, Lang.T("Automatic", "Automat")) };
+        shapes.AddRange(KeyShapes.All.Select(s => new Choice(s.Id, s.Name)));
+        ShapeBox.ItemsSource = shapes;
+        ShapeBox.SelectedItem = shapes.Find(s => s.Key == own?.Shape) ?? shapes[0];
+        IsoBox.IsChecked = Keys.Current.Iso;
+        IsoBox.IsEnabled = KeyShapes.Find(Keys.Current.Shape) is { } shape && KeyShapes.Build(shape, iso: true).Iso;
+
+        KeyboardSearchButton.IsEnabled = !searching;
+        KeyboardNote.Text = searching ? Lang.T("Looking for keyboards…", "Caut tastaturi…")
+            : player.Connected is { } c ? Lang.T($"Playing on {c.Found.Name}, {Keys.Count} keys.", $"Rulează pe {c.Found.Name}, {Keys.Count} de taste.")
+            : foundKeyboards.Count == 0 ? Lang.T("Press Search to list the keyboards that are connected now.", "Apasă Caută ca să vezi tastaturile conectate acum.")
+            : Lang.T($"Drawn with {Keys.Count} keys.", $"Desenată cu {Keys.Count} de taste.");
+        loading = was;
+    }
+
+    async void SearchKeyboards(object s, RoutedEventArgs e)
+    {
+        if (searching) return;
+        searching = true;
+        ShowKeyboard();
+        try { foundKeyboards = await Task.Run(KeyboardSearch.Find); }
+        finally { searching = false; }
+        if (finished) return;
+        ShowKeyboard();
+        if (foundKeyboards.Count == 0) KeyboardNote.Text = Lang.T("Found none. Plug the keyboard in with its cable; for other makers, open their program or OpenRGB first.",
+            "Nu am găsit niciuna. Conectează tastatura prin cablu; pentru alte mărci, deschide întâi programul lor sau OpenRGB.");
+    }
+
+    void KeyboardPicked(object s, SelectionChangedEventArgs e)
+    {
+        if (loading || KeyboardBox.SelectedItem is not Choice { Key: { } key } || key == settings.Keyboard) return;
+        settings.Keyboard = key;
+        player.Choice = key;
+        FollowShape();
+        QueueSave();
+        UpdateStatus();
+        ShowKeyboard();
+    }
+
+    void ShapePicked(object s, SelectionChangedEventArgs e)
+    {
+        if (loading || ShapeBox.SelectedItem is not Choice picked) return;
+        ChangeShape(picked.Key, settings.Shapes.GetValueOrDefault(ShapeKey)?.Iso);
+    }
+
+    void IsoClicked(object s, RoutedEventArgs e)
+    {
+        if (!loading) ChangeShape(settings.Shapes.GetValueOrDefault(ShapeKey)?.Shape, IsoBox.IsChecked == true);
+    }
+
+    void ChangeShape(string? shape, bool? iso)
+    {
+        if (iso == foundLayout.Iso) iso = null;
+        if (shape == null && iso == null) settings.Shapes.Remove(ShapeKey);
+        else settings.Shapes[ShapeKey] = new(shape, iso);
+        FollowShape();
+        QueueSave();
+        ShowKeyboard();
+    }
 
     bool changingLayout;
 
@@ -149,6 +256,7 @@ public partial class MainWindow : Window
         RefreshCards(AnimationList);
         if (animation != null) RebuildTimeline(frame);
         Board.InvalidateVisual();
+        KeyboardPicture.InvalidateVisual();
         UpdateScreen();
     }
 
@@ -1069,6 +1177,7 @@ public partial class MainWindow : Window
             : brightnessKeys ? Lang.T("Works even while the window is closed. Each press is 10%.", "Merg și cu fereastra închisă. Fiecare apăsare înseamnă 10%.")
             : Lang.T("Another program already uses these keys.", "Alt program folosește deja aceste taste.");
         (Lang.Current.Romanian ? RomanianButton : EnglishButton).IsChecked = true;
+        ShowKeyboard();
         loading = false;
     }
 
@@ -1168,7 +1277,7 @@ public partial class MainWindow : Window
     {
         if (on && !player.Live)
         {
-            if (VendorRunning())
+            if (AulaBusy())
             {
                 Explain(Lang.T("The Aula software is open. Close it completely, including next to the clock, then start again.",
                     "Softul Aula este deschis. Închide-l complet, inclusiv din zona de lângă ceas, apoi pornește din nou."));
@@ -1201,16 +1310,13 @@ public partial class MainWindow : Window
         else tray?.Tell(text);
     }
 
-    static bool VendorRunning()
-    {
-        var found = Process.GetProcessesByName("OemDrv");
-        foreach (var p in found) p.Dispose();
-        return found.Length > 0;
-    }
+    /// <summary>Whether Aula's own program is open while the lights are, or would be, on an Aula keyboard.</summary>
+    bool AulaBusy() => AulaLink.VendorRunning() && (player.Connected is { } c ? c.Link is AulaLink
+        : settings.Keyboard == KeyboardSearch.Automatic ? AulaLink.Present() : settings.Keyboard.StartsWith(AulaLink.KeyPrefix));
 
     void UpdateStatus()
     {
-        if (player.Live && VendorRunning())
+        if (player.Live && AulaBusy())
         {
             player.Live = false;
             ReleaseKeyboard();
@@ -1222,8 +1328,8 @@ public partial class MainWindow : Window
         LiveButton.Background = (Brush)FindResource(live ? "RaisedOver" : "Accent");
         LiveButton.Foreground = (Brush)FindResource(live ? "Text" : "OnAccent");
         var (text, color) = !live ? (Lang.T("On screen only", "Doar pe ecran"), new Rgb(0x7C, 0x80, 0x87))
-            : player.Link == LinkState.Sending ? (Lang.T("Running on the keyboard", "Rulează pe tastatură"), new Rgb(0x5B, 0xD1, 0x6E))
-            : (Lang.T("Looking for the keyboard on the cable…", "Caut tastatura pe cablu…"), new Rgb(0xF2, 0xB7, 0x2F));
+            : player.Link == LinkState.Sending ? (player.Connected is { } on ? Lang.T("Running on ", "Rulează pe ") + on.Found.Name : Lang.T("Running on the keyboard", "Rulează pe tastatură"), new Rgb(0x5B, 0xD1, 0x6E))
+            : (Lang.T("Looking for the keyboard…", "Caut tastatura…"), new Rgb(0xF2, 0xB7, 0x2F));
         StatusText.Text = notice != null && DateTime.Now < noticeUntil ? notice : text;
         if (WeatherRow.IsVisible) ShowWeather(); // the weather arrives in the background
         StatusText.ToolTip = StatusText.Text;
@@ -1238,6 +1344,7 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) return;
         player.CopyShown(shown);
         if (StagePage.Visibility == Visibility.Visible) Board.Show(shown);
+        if (SettingsPage.Visibility == Visibility.Visible) KeyboardPicture.Show(shown);
     }
 
     protected override void OnSourceInitialized(EventArgs e)

@@ -304,6 +304,22 @@
     <ScrollViewer x:Name="SettingsPage" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="28,20,28,22">
         <TextBlock Text="{local:Tr 'Settings', 'Setări'}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,18" />
+        <Border Background="{StaticResource Panel}" CornerRadius="10" Padding="22,18" Width="560" HorizontalAlignment="Left" Margin="0,0,0,14">
+          <StackPanel x:Name="KeyboardPanel">
+            <local:KeyboardView x:Name="KeyboardPicture" Height="196" Margin="0,0,0,16" IsHitTestVisible="False" Focusable="False" />
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+              <TextBlock Text="{local:Tr 'Keyboard', 'Tastatură'}" VerticalAlignment="Center" />
+              <ComboBox x:Name="KeyboardBox" Grid.Column="1" AutomationProperties.Name="{local:Tr 'Keyboard', 'Tastatură'}" SelectionChanged="KeyboardPicked" />
+              <Button x:Name="KeyboardSearchButton" Grid.Column="2" Content="{local:Tr 'Search', 'Caută'}" Margin="8,0,0,0" Click="SearchKeyboards" />
+              <TextBlock Grid.Row="1" Text="{local:Tr 'Shape', 'Formă'}" VerticalAlignment="Center" Margin="0,10,0,0" />
+              <ComboBox x:Name="ShapeBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" AutomationProperties.Name="{local:Tr 'Shape', 'Formă'}" Margin="0,10,0,0" SelectionChanged="ShapePicked" />
+            </Grid>
+            <CheckBox x:Name="IsoBox" Content="{local:Tr 'Tall Enter key (European, ISO)', 'Tastă Enter înaltă (europeană, ISO)'}" Margin="110,12,0,0" Checked="IsoClicked" Unchecked="IsoClicked" />
+            <TextBlock x:Name="KeyboardNote" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="110,8,0,0" />
+          </StackPanel>
+        </Border>
         <Border Background="{StaticResource Panel}" CornerRadius="10" Padding="22,18" Width="560" HorizontalAlignment="Left">
           <StackPanel x:Name="SettingsPanel">
             <DockPanel>

@@ -160,6 +160,23 @@ public sealed class Settings
     public List<string> Order { get; set; } = new(); // all effect ids once the user has moved one; empty means the usual order
     public Dictionary<string, EffectSettings> Effects { get; set; } = new();
     public WeatherPlace? WeatherPlace { get; set; } // the city the Weather effect shows, as the user picked it
+    public string Keyboard { get; set; } = KeyboardSearch.Automatic; // or the key of the one the user picked
+    public SavedKeyboard? LastKeyboard { get; set; } // so the window opens with the right one before it answers
+    public Dictionary<string, ShapeChoice> Shapes { get; set; } = new(); // by keyboard key, only what the user changed
+    public sealed record ShapeChoice(string? Shape, bool? Iso);
+    public sealed record SavedKeyboard(string Key, string Name, string? Shape, double Width, double Height, double[]? Knob, SavedKey[] Keys)
+    {
+        public static SavedKeyboard Of(string key, KeyLayout l) => new(key, l.Name, l.Shape, l.Width, l.Height, l.Knob is { } k ? new[] { k.X, k.Y } : null, l.All.Select(a => new SavedKey(a.Id, a.X, a.Y, a.W, a.H)).ToArray());
+
+        /// <summary>The layout again, or null if the file was changed into something that is not one.</summary>
+        public KeyLayout? Layout()
+        {
+            static bool Fine(double v) => v is >= 0 and <= 100;
+            if (Keys is not { Length: > 0 and <= 1024 } || !(Width is > 0 and <= 100 && Height is > 0 and <= 100) || Keys.Any(k => k?.Id == null || !Fine(k.X) || !Fine(k.Y) || !(k.W is > 0 and <= 100) || !(k.H is > 0 and <= 100))) return null;
+            return new(Name ?? "", Keys.Select(k => new LedKey(k.Id, KeyInfo.Of(k.Id).Label, KeyInfo.Of(k.Id).Vk, k.X, k.Y, k.W, k.H)), Width, Height, Knob is { Length: 2 } ? (Knob[0], Knob[1]) : null) { Shape = Shape };
+        }
+    }
+    public sealed record SavedKey(string Id, double X, double Y, double W, double H);
     public sealed record EffectSettings(double Speed, string[] Colors);
     public sealed record EffectUse(DateTime Last, int Count);
 }

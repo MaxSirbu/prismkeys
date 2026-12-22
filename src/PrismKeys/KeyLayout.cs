@@ -6,6 +6,8 @@ public sealed class KeyLayout
     const double SameRow = .55; // how far apart the tops of keys in one row can be, for boards whose columns are shifted
 
     public string Name { get; }
+    /// <summary>The KeyShape it was built from, or null when it was made from where the lights are.</summary>
+    public string? Shape { get; internal init; }
     public LedKey[] All { get; }
     public double Width { get; }
     public double Height { get; }
@@ -97,8 +99,13 @@ public sealed class KeyLayout
             keys[i] = (k.Id, k.X, k.Y, k.X - half[i], k.X + half[i]);
         }
         double edge = keys.Min(k => k.From);
-        return new(name, keys.Select(k => new LedKey(k.Id, KeyInfo.Of(k.Id).Label, KeyInfo.Of(k.Id).Vk, k.From - edge, k.Y, k.To - k.From)),
-            keys.Max(k => k.To) - edge, keys.Max(k => k.Y) + 1);
+        // columns can be shifted against each other, so a key is only as tall as the ones above and below it leave room for
+        double Tall((string Id, double X, double Y, double From, double To) k) => keys.Where(o => Math.Abs(o.Y - k.Y) is >= .6 and < 1 && Math.Min(o.To, k.To) - Math.Max(o.From, k.From) > .05)
+            .Select(o => Math.Abs(o.Y - k.Y)).DefaultIfEmpty(1).Min();
+        var tall = keys.Select(Tall).ToArray();
+        double rise = keys.Select((k, i) => k.Y + (1 - tall[i]) / 2).Min();
+        return new(name, keys.Select((k, i) => new LedKey(k.Id, KeyInfo.Of(k.Id).Label, KeyInfo.Of(k.Id).Vk, k.From - edge, k.Y + (1 - tall[i]) / 2 - rise, k.To - k.From, tall[i])),
+            keys.Max(k => k.To) - edge, keys.Select((k, i) => k.Y + (1 + tall[i]) / 2).Max() - rise);
     }
 
     static readonly HashSet<string> Wide = new(StringComparer.OrdinalIgnoreCase)

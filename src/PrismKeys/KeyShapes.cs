@@ -133,7 +133,7 @@ public static class KeyShapes
             }
         }
         if (iso) MakeIso(keys);
-        return new(name ?? shape.Name, keys, width, height, shape.Knob);
+        return new(name ?? shape.Name, keys, width, height, shape.Knob) { Shape = shape.Id };
     }
 
     static double Number(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
