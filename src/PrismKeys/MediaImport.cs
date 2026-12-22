@@ -27,6 +27,7 @@ public static class MediaImport
 
     static Animation FromGif(string path)
     {
+        var layout = Keys.Current;
         using var stream = File.OpenRead(path);
         var decoder = new System.Windows.Media.Imaging.GifBitmapDecoder(stream, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
             System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
@@ -39,7 +40,7 @@ public static class MediaImport
         var canvas = new byte[width * height * 4];
         var delays = new int[count];
         var pictures = new List<Rgb[]>();
-        var crop = Sample.Middle(width, height);
+        var crop = Sample.Middle(layout, width, height);
         for (int f = 0; f < count; f++)
         {
             var frame = decoder.Frames[f];
@@ -59,7 +60,7 @@ public static class MediaImport
                     int to = (cy * width + cx) * 4;
                     (canvas[to], canvas[to + 1], canvas[to + 2], canvas[to + 3]) = (pixels[from], pixels[from + 1], pixels[from + 2], 255);
                 }
-            pictures.Add(Sample.Keys(canvas.AsSpan((crop.Y * width + crop.X) * 4), crop.Width, crop.Height, width * 4));
+            pictures.Add(Sample.Keys(layout, canvas.AsSpan((crop.Y * width + crop.X) * 4), crop.Width, crop.Height, width * 4));
             if (disposal == 2) // back to nothing where this picture was
                 for (int y = top; y < Math.Min(height, top + h); y++) Array.Clear(canvas, (y * width + left) * 4, Math.Max(0, Math.Min(w, width - left)) * 4);
             else if (before != null) canvas = before;
@@ -73,7 +74,7 @@ public static class MediaImport
             while (t >= ends && source < count - 1) ends += delays[++source];
             frames.Add(pictures[source]);
         }
-        return Animation.FromFrames(frames, frameMs, smooth: false);
+        return Animation.FromFrames(layout, frames, frameMs, smooth: false);
     }
 
     static int Number(System.Windows.Media.ImageMetadata? metadata, string query, int fallback)
@@ -96,6 +97,7 @@ public static class MediaImport
 
     static unsafe Animation FromVideo(string path, CancellationToken stop)
     {
+        var layout = Keys.Current; // the keyboard may change before a long video is read
         Media.Check(MFStartup(0x20070, 0), "Media Foundation");
         nint attributes = 0, reader = 0, wanted = 0;
         try
@@ -139,7 +141,7 @@ public static class MediaImport
                     {
                         if (frames.Count * frameMs * 10_000L <= time + frameMs * 5_000L) // this picture is due: take it, and repeat it over a gap
                         {
-                            last = Media.Colors(sample, width, height, stride) ?? last;
+                            last = Media.Colors(layout, sample, width, height, stride) ?? last;
                             while (last != null && frames.Count * frameMs * 10_000L <= time + frameMs * 5_000L && frames.Count < Animation.MaxFrames) frames.Add(last);
                         }
                     }
@@ -148,7 +150,7 @@ public static class MediaImport
                 if ((flags & 2) != 0) break; // the end
             }
             if (frames.Count == 0) throw new InvalidDataException(Lang.T("No pictures could be read from the video.", "Nu am putut citi imagini din video."));
-            return Animation.FromFrames(frames, frameMs, smooth: true);
+            return Animation.FromFrames(layout, frames, frameMs, smooth: true);
         }
         finally
         {
@@ -162,22 +164,20 @@ public static class MediaImport
     /// <summary>Picture helpers shared by both kinds.</summary>
     static class Sample
     {
-        public const int Width = 320, Height = 125; // 20 pixels per key unit
-
         /// <summary>The largest part from the middle with the keyboard's shape.</summary>
-        public static System.Drawing.Rectangle Middle(int width, int height)
+        public static System.Drawing.Rectangle Middle(KeyLayout layout, int width, int height)
         {
-            double shape = PrismKeys.Keys.Width / PrismKeys.Keys.Height;
+            double shape = layout.Width / layout.Height;
             if (width >= height * shape) { int w = (int)Math.Round(height * shape); return new((width - w) / 2, 0, Math.Max(1, w), height); }
             int h = (int)Math.Round(width / shape);
             return new(0, (height - h) / 2, width, Math.Max(1, h));
         }
 
-        public static Rgb[] Keys(ReadOnlySpan<byte> pixels, int width, int height, int stride)
+        public static Rgb[] Keys(KeyLayout layout, ReadOnlySpan<byte> pixels, int width, int height, int stride)
         {
-            var light = new double[PrismKeys.Keys.Count * 3];
-            ScreenReader.Average(pixels, width, height, stride, light);
-            var colors = new Rgb[PrismKeys.Keys.Count];
+            var light = new double[layout.All.Length * 3];
+            ScreenReader.Average(pixels, width, height, stride, layout, light);
+            var colors = new Rgb[layout.All.Length];
             for (int i = 0; i < colors.Length; i++) colors[i] = new(Byte(light[i * 3]), Byte(light[i * 3 + 1]), Byte(light[i * 3 + 2]));
             return colors;
         }
@@ -262,7 +262,7 @@ public static class MediaImport
         }
 
         /// <summary>The key colours of one decoded picture, or null if it is not the size it should be.</summary>
-        public static Rgb[]? Colors(nint sample, int width, int height, int stride)
+        public static Rgb[]? Colors(KeyLayout layout, nint sample, int width, int height, int stride)
         {
             nint buffer = 0;
             Check(((delegate* unmanaged[Stdcall]<nint, nint*, int>)Method(sample, 41))(sample, &buffer), "picture");
@@ -275,7 +275,7 @@ public static class MediaImport
                 {
                     int rowBytes = Math.Abs(stride);
                     if (width <= 0 || height <= 0 || rowBytes < width * 4 || used < (long)rowBytes * height) return null;
-                    var crop = Sample.Middle(width, height);
+                    var crop = Sample.Middle(layout, width, height);
                     var whole = new ReadOnlySpan<byte>(data, rowBytes * height);
                     if (stride < 0) // bottom row first: turn it the right way up
                     {
@@ -283,7 +283,7 @@ public static class MediaImport
                         for (int y = 0; y < height; y++) whole.Slice((height - 1 - y) * rowBytes, rowBytes).CopyTo(upright.AsSpan(y * rowBytes));
                         whole = upright;
                     }
-                    return Sample.Keys(whole[(crop.Y * rowBytes + crop.X * 4)..], crop.Width, crop.Height, rowBytes);
+                    return Sample.Keys(layout, whole[(crop.Y * rowBytes + crop.X * 4)..], crop.Width, crop.Height, rowBytes);
                 }
                 finally { ((delegate* unmanaged[Stdcall]<nint, int>)Method(buffer, 4))(buffer); }
             }

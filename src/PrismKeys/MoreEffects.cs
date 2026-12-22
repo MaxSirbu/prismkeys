@@ -65,7 +65,7 @@ public sealed class TwinkleLights : KeyEffect
             // Two circuits take turns, and each bulb is slightly out of step with its circuit
             double phase = time / 3.2 + (i % 2) * .5 + Noise.Hash(i, 7) * .12;
             double level = Noise.Smooth(.5 + .5 * Math.Sin(phase * Math.PI * 2));
-            keys[i] = Colors[(i + (int)Keys.All[i].Y) % 4].Scale(.06 + .94 * level);
+            keys[i] = Colors[(i + Keys.Current.RowOf[i]) % 4].Scale(.06 + .94 * level);
         }
     }
 }
@@ -87,14 +87,14 @@ public sealed class Snow : SteppedEffect
         flakes.Clear();
         Array.Clear(settled);
         next = 0;
-        for (int i = 0; i < 10; i++) Add(random.NextDouble() * Keys.Height);
+        for (int i = 0; i < 10 * Keys.Current.Across; i++) Add(random.NextDouble() * Keys.Height);
     }
 
     void Add(double y) => flakes.Add((random.NextDouble() * Keys.Width, y, .9 + random.NextDouble() * .9, random.NextDouble() * 6.3));
 
     protected override void Step(double time, double dt, Span<Rgb> keys)
     {
-        for (next -= dt; next <= 0; next += .18 + random.NextDouble() * .25) Add(-1);
+        for (next -= dt; next <= 0; next += (.18 + random.NextDouble() * .25) / Keys.Current.Across) Add(-1);
         for (int f = flakes.Count - 1; f >= 0; f--)
         {
             var flake = flakes[f];
@@ -103,7 +103,7 @@ public sealed class Snow : SteppedEffect
             if (flake.Y < Keys.Height - .5) continue;
             flakes.RemoveAt(f);
             for (int i = 0; i < Keys.Count; i++)
-                if (Keys.All[i].Y > 5 && Math.Abs(Keys.All[i].CenterX - X(flake, time)) < Keys.All[i].W / 2 + .3) settled[i] = Math.Min(1, settled[i] + .4);
+                if (Keys.Current.Floor[i] && Math.Abs(Keys.All[i].CenterX - X(flake, time)) < Keys.All[i].W / 2 + .3) settled[i] = Math.Min(1, settled[i] + .4);
         }
 
         for (int i = 0; i < keys.Length; i++)
@@ -191,8 +191,8 @@ public sealed class Fireworks : SteppedEffect
             burst.Age += dt / Life;
             if (burst.Age >= 1) bursts.RemoveAt(b); else bursts[b] = burst;
         }
-        for (next -= dt; next <= 0; next += .35 + random.NextDouble() * .75)
-            bursts.Add((1 + random.NextDouble() * 14, .5 + random.NextDouble() * 5, random.NextDouble(), 2.6 + random.NextDouble() * 2.2, 0));
+        for (next -= dt; next <= 0; next += (.35 + random.NextDouble() * .75) / Keys.Current.Across)
+            bursts.Add((1 + random.NextDouble() * (Keys.Width - 2), .5 + random.NextDouble() * (Keys.Height - 1.25), random.NextDouble(), 2.6 + random.NextDouble() * 2.2, 0));
 
         for (int i = 0; i < keys.Length; i++)
         {
@@ -244,7 +244,7 @@ public sealed class Plasma : KeyEffect
         {
             double x = Keys.All[i].CenterX, y = Keys.All[i].CenterY;
             double wave = Math.Sin(x * .55 + time * .9) + Math.Sin(y * .9 - time * 1.1) + Math.Sin((x + y) * .4 + time * .7)
-                + Math.Sin(Math.Sqrt(Math.Pow(x - 8 - 5 * Math.Sin(time * .4), 2) + Math.Pow(y - 3, 2) * 2) * .8 - time);
+                + Math.Sin(Math.Sqrt(Math.Pow(x - Keys.Width / 2 - 5 * Keys.Current.Across * Math.Sin(time * .4), 2) + Math.Pow(y - 3 * Keys.Current.Down, 2) * 2) * .8 - time);
             double p = Frac(wave / 8 + time * .04) * 3;
             int from = (int)p % 3;
             keys[i] = Rgb.Lerp(Colors[from], Colors[(from + 1) % 3], Noise.Smooth(p - Math.Floor(p)));
@@ -279,8 +279,8 @@ public sealed class Scanner : SteppedEffect
 public sealed class Snake : SteppedEffect
 {
     const double StepSeconds = .14;
-    const int FullLength = 16;
-    static readonly int[][] Neighbours = Enumerable.Range(0, Keys.Count).Select(FindNeighbours).ToArray();
+    readonly int fullLength = Math.Min(Math.Clamp(Keys.Count / 5, 4, 16), Math.Max(1, Keys.Count - 2)); // short on a small keyboard, so it does not get stuck at once
+    readonly int[][] neighbours = Enumerable.Range(0, Keys.Count).Select(FindNeighbours).ToArray();
 
     readonly Random random = new();
     readonly LinkedList<int> body = new(); // head first
@@ -295,14 +295,14 @@ public sealed class Snake : SteppedEffect
     protected override void Restart()
     {
         body.Clear();
-        body.AddFirst(Keys.IndexOf("G"));
+        body.AddFirst(Math.Max(Keys.IndexOf("G"), 0));
         wait = ending = 0;
         PlaceFood();
     }
 
     void PlaceFood()
     {
-        do food = random.Next(Keys.Count); while (body.Contains(food));
+        do food = random.Next(Keys.Count); while (body.Contains(food) && body.Count < Keys.Count);
     }
 
     protected override void Step(double time, double dt, Span<Rgb> keys)
@@ -321,7 +321,7 @@ public sealed class Snake : SteppedEffect
         int part = 0;
         foreach (int key in body)
         {
-            var color = part == 0 ? Rgb.Lerp(Colors[0], new Rgb(255, 255, 255), .55) : Colors[0].Scale(1 - .75 * part / FullLength);
+            var color = part == 0 ? Rgb.Lerp(Colors[0], new Rgb(255, 255, 255), .55) : Colors[0].Scale(1 - .75 * part / fullLength);
             keys[key] = Rgb.Lerp(Colors[2], color, shown);
             part++;
         }
@@ -333,7 +333,7 @@ public sealed class Snake : SteppedEffect
         if (to < 0) { ending = 1.8; return; }
         body.AddFirst(to);
         if (to != food) body.RemoveLast();
-        else if (body.Count >= FullLength) ending = 1.8;
+        else if (body.Count >= fullLength) ending = 1.8;
         else PlaceFood();
     }
 
@@ -348,7 +348,7 @@ public sealed class Snake : SteppedEffect
         while (queue.Count > 0 && from[food] < 0)
         {
             int key = queue.Dequeue();
-            foreach (int n in Neighbours[key])
+            foreach (int n in neighbours[key])
             {
                 if (from[n] >= 0 || body.Contains(n)) continue;
                 from[n] = key;
@@ -361,25 +361,21 @@ public sealed class Snake : SteppedEffect
             while (from[step] != head) step = from[step];
             return step;
         }
-        var free = Neighbours[head].Where(n => !body.Contains(n)).ToArray();
+        var free = neighbours[head].Where(n => !body.Contains(n)).ToArray();
         return free.Length == 0 ? -1 : free[random.Next(free.Length)];
     }
 
     static int[] FindNeighbours(int key)
     {
         var all = Keys.All;
+        var rows = Keys.Current.Rows;
         var k = all[key];
         var near = new List<int>();
-        foreach (int side in new[] { -1, 1 }) // next key along the row
-            if (key + side >= 0 && key + side < all.Length && all[key + side].Y == k.Y) near.Add(key + side);
-        var rows = all.Select(a => a.Y).Distinct().OrderBy(y => y).ToList();
-        foreach (int side in new[] { -1, 1 }) // the key closest to straight above or below
-        {
-            int row = rows.IndexOf(k.Y) + side;
-            if (row < 0 || row >= rows.Count) continue;
-            near.Add(Enumerable.Range(0, all.Length).Where(i => all[i].Y == rows[row])
-                .MinBy(i => Math.Max(0, Math.Abs(all[i].CenterX - k.CenterX) - all[i].W / 2)));
-        }
+        int mine = Keys.Current.RowOf[key], at = Array.IndexOf(rows[mine], key);
+        foreach (int side in new[] { at - 1, at + 1 }) // next key along the row
+            if (side >= 0 && side < rows[mine].Length) near.Add(rows[mine][side]);
+        foreach (int row in new[] { mine - 1, mine + 1 }) // the key closest to straight above or below
+            if (row >= 0 && row < rows.Length) near.Add(rows[row].MinBy(i => Math.Max(0, Math.Abs(all[i].CenterX - k.CenterX) - all[i].W / 2)));
         return near.ToArray();
     }
 }
@@ -418,7 +414,7 @@ public sealed class TwinWaves : KeyEffect
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double swing = 2.5 * Math.Sin(k.CenterX * .52 - time * 2.4), middle = k.CenterY - Keys.Height / 2;
+            double swing = 2.5 * Keys.Current.Down * Math.Sin(k.CenterX * .52 - time * 2.4), middle = k.CenterY - Keys.Height / 2;
             double first = Math.Max(0, 1 - Math.Abs(middle - swing) / 1.25), second = Math.Max(0, 1 - Math.Abs(middle + swing) / 1.25);
             var both = Rgb.Lerp(Colors[0], Colors[1], first + second == 0 ? 0 : second / (first + second));
             keys[i] = Rgb.Lerp(Colors[2], both, Math.Max(first, second));
@@ -445,7 +441,7 @@ public sealed class Love : SteppedEffect
     protected override void Restart()
     {
         hearts.Clear();
-        lastX = 4;
+        lastX = Keys.Width / 4;
         hearts.Add((1, lastX, 1, 1.5, 0)); // one is already there when the effect starts
         big = true;
         next = .5;
@@ -459,9 +455,9 @@ public sealed class Love : SteppedEffect
             heart.Top -= heart.Speed * dt;
             if (heart.Top < -Height * heart.Size) hearts.RemoveAt(h); else hearts[h] = heart;
         }
-        for (next -= dt; next <= 0; next += 1.5 + random.NextDouble() * .5)
+        for (next -= dt; next <= 0; next += (1.5 + random.NextDouble() * .5) / Math.Max(.6, Keys.Current.Across))
         {
-            lastX = 2.2 + (lastX - 2.2 + 4.8 + random.NextDouble() * 2) % 11.6; // well away from the one before
+            lastX = 2.2 + (lastX - 2.2 + 4.8 + random.NextDouble() * 2) % Math.Max(.4, Keys.Width - 4.4); // well away from the one before, where there is room
             big = !big || random.Next(3) == 0;
             hearts.Add((big ? 1 : .72, lastX, Keys.Height, 1.3 + random.NextDouble() * .4, random.NextDouble() * 6.3));
         }
@@ -478,12 +474,12 @@ public sealed class Love : SteppedEffect
     /// <summary>How much of the key a heart covers, from 0 to 1.</summary>
     static double Covered(LedKey k, double size, double x, double top)
     {
-        if (k.Y + 1 < top || k.Y > top + Height * size || k.X + k.W < x - 2.5 * size || k.X > x + 2.5 * size) return 0;
+        if (k.Y + k.H < top || k.Y > top + Height * size || k.X + k.W < x - 2.5 * size || k.X > x + 2.5 * size) return 0;
         double Overlap(double from, double to) => Math.Max(0, Math.Min(to, k.X + k.W) - Math.Max(from, k.X));
         double sum = 0;
         for (int n = 0; n < Slices; n++)
         {
-            double y = (k.Y + (n + .5) / Slices - top) / size;
+            double y = (k.Y + (n + .5) * k.H / Slices - top) / size;
             if (y < 0 || y > Height) continue;
             // Half a heart, in keys from its middle: a rounded lobe, full width, then down to the point.
             // The notch is deeper than one row, so it shows wherever the heart is between two rows.
@@ -545,10 +541,11 @@ public sealed class BouncingBall : SteppedEffect
         if (y < .5) (y, vy) = (1 - y, Math.Abs(vy));
         if (y > Keys.Height - .5) (y, vy) = (2 * (Keys.Height - .5) - y, -Math.Abs(vy));
 
+        (x, y) = (Math.Clamp(x, 0, Keys.Width), Math.Clamp(y, 0, Keys.Height)); // on the smallest keyboards one step can cross all of it
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - .5); // from the ball to the edge of the key
+            double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - k.H / 2); // from the ball to the edge of the key
             double lit = Math.Clamp(1 - Math.Sqrt(dx * dx + dy * dy) / .75, 0, 1);
             glow[i] = Math.Max(glow[i] * Math.Exp(-dt * 7), lit);
             keys[i] = Rgb.Lerp(Colors[1], Colors[0], glow[i]);
@@ -564,7 +561,6 @@ public sealed class Clock : KeyEffect
 {
     internal const double On = .6, Gap = .15, Between = .7, Pause = 2.2;
     internal Func<DateTime> Now = () => DateTime.Now; // tests set the time
-    static readonly int[] DigitKey = Enumerable.Range(0, 10).Select(d => Keys.IndexOf(d.ToString())).ToArray();
 
     public override string Id => "clock";
     public override string Name => Lang.T("Clock", "Ceas");
@@ -598,7 +594,7 @@ public sealed class Clock : KeyEffect
             double into = t - at;
             if (into < 0 || into > On) continue;
             double level = Math.Min(1, Math.Min(into, On - into) / .08); // a quick fade in and out, so the same digit twice is seen twice
-            keys[DigitKey[digit]] = Rgb.Lerp(background, Colors[hour ? 0 : 1], level);
+            keys[Keys.Current.Digits[digit]] = Rgb.Lerp(background, Colors[hour ? 0 : 1], level);
         }
     }
 }

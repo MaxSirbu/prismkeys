@@ -3,7 +3,7 @@ namespace PrismKeys;
 /// <summary>The moon slides over the sun until only a ring of light is left, then moves on.</summary>
 public sealed class Eclipse : KeyEffect
 {
-    const double Period = 26, X = 7.6, Y = 3.1, Sun = 3, Moon = 2.05;
+    const double Period = 26;
     const double In = .16, Full = .42, Out = .64, Gone = .9; // when the moon arrives, covers the sun, leaves it and is gone, as parts of a round
 
     public override string Id => "eclipse";
@@ -16,7 +16,8 @@ public sealed class Eclipse : KeyEffect
     {
         double p = Frac(time / Period + Full); // it starts with the ring
         double away = p < In ? -1 : p < Full ? Noise.Smooth((p - In) / (Full - In)) - 1 : p < Out ? 0 : p < Gone ? Noise.Smooth((p - Out) / (Gone - Out)) : 1;
-        double moonX = X + away * 6.2, dark = Noise.Smooth(Math.Clamp(1.15 - Math.Abs(away) * 1.6, 0, 1));
+        double size = Math.Min(1, Math.Min(Keys.Width / 8, Keys.Height / 5)), X = 7.6 * Keys.Current.Across, Y = 3.1 * Keys.Current.Down, Sun = 3 * size, Moon = 2.05 * size; // smaller on small keyboards
+        double moonX = X + away * 6.2 * size, dark = Noise.Smooth(Math.Clamp(1.15 - Math.Abs(away) * 1.6, 0, 1));
         var sky = Rgb.Lerp(Colors[1], new Rgb(2, 2, 12), dark);
         var ring = Rgb.Lerp(Colors[0], new Rgb(255, 245, 210), .45 * dark); // the last light is the whitest
 
@@ -86,13 +87,13 @@ public sealed class BrokenNeon : SteppedEffect
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double inside = Math.Min(Math.Min(k.CenterY - .5, Keys.Height - .5 - k.CenterY), Math.Min(k.X, Keys.Width - k.X - k.W));
+            double inside = Math.Min(Math.Min(k.Y, Keys.Height - k.Y - k.H), Math.Min(k.X, Keys.Width - k.X - k.W));
             double frame = (inside < .3 ? 1 : .16 * Math.Max(0, 1 - (inside - .3) / 1.5)) * level[k.CenterX < Keys.Width / 2 ? 0 : 1];
             double arrows = 0;
             if (inside >= .3)
                 for (int a = 0; a < 3; a++)
                 {
-                    double off = Math.Abs(k.CenterX - (5.1 + a * 3.2 - Math.Abs(k.CenterY - 3.25)));
+                    double off = Math.Abs(k.CenterX - ((5.1 + a * 3.2) * Keys.Current.Across - Math.Abs(k.CenterY - 3.25 * Keys.Current.Down)));
                     arrows = Math.Max(arrows, Math.Max(Math.Clamp(1.25 - off, 0, 1), .12 * Math.Max(0, 1 - off / 2)) * level[2 + a]);
                 }
             keys[i] = Rgb.Lerp(Rgb.Lerp(Colors[2], Colors[0], frame * hum), Colors[1], arrows * hum);
@@ -103,8 +104,7 @@ public sealed class BrokenNeon : SteppedEffect
 /// <summary>Spots of coloured light from a turning mirror ball glide over the keys, faster in the middle than at the edges.</summary>
 public sealed class DiscoBall : KeyEffect
 {
-    const int Rows = 4, PerRow = 5;
-    const double Around = 21; // how far a spot travels before it comes back, in keys
+    const int Rows = 4;
 
     public override string Id => "disco";
     public override string Name => Lang.T("Disco ball", "Glob disco");
@@ -113,6 +113,8 @@ public sealed class DiscoBall : KeyEffect
 
     public override void Render(double time, Span<Rgb> keys)
     {
+        double Around = Keys.Width + 5; // how far a spot travels before it comes back, in keys
+        int PerRow = Math.Max(2, (int)Math.Round(Around / 4.2));
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
@@ -123,7 +125,7 @@ public sealed class DiscoBall : KeyEffect
                     int spot = row * PerRow + n;
                     double x = Frac((n + row * .5 + .35 * Noise.Hash(spot, 3)) / PerRow + time * (row is 1 or 2 ? 2.3 : 1.8) / Around) * Around - 2.5;
                     double bend = (x - Keys.Width / 2) / (Keys.Width / 2);
-                    double y = .5 + row * 1.75 + (row < 2 ? -.35 : .35) * bend * bend + .3 * Math.Sin(time * .6 + spot * 2.1);
+                    double y = .5 + row * 1.75 * Keys.Current.Down + (row < 2 ? -.35 : .35) * bend * bend + .3 * Math.Sin(time * .6 + spot * 2.1);
                     double dx = Math.Max(0, Math.Abs(k.CenterX - x) - (k.W - 1) / 2), dy = k.CenterY - y;
                     double light = Math.Max(0, 1 - Math.Sqrt(dx * dx + dy * dy) / 1.6);
                     if (light == 0) continue;
@@ -163,9 +165,10 @@ public sealed class Fireplace : SteppedEffect
     {
         if ((next -= dt) <= 0)
         {
+            double margin = Math.Min(2, Keys.Width / 8);
             for (int n = random.Next(5) == 0 ? 3 : 1; n > 0; n--) // rarely, a log cracks and a few fly at once
-                sparks.Add((2 + random.NextDouble() * 12, 5, 2.2 + random.NextDouble() * 1.6, random.NextDouble() * 6.3, 0));
-            next = 1.4 + random.NextDouble() * 3.2;
+                sparks.Add((margin + random.NextDouble() * (Keys.Width - 2 * margin), Keys.Height - 1.25, 2.2 + random.NextDouble() * 1.6, random.NextDouble() * 6.3, 0));
+            next = (1.4 + random.NextDouble() * 3.2) / Keys.Current.Across;
         }
         for (int n = sparks.Count - 1; n >= 0; n--)
         {
@@ -179,7 +182,7 @@ public sealed class Fireplace : SteppedEffect
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double depth = Math.Clamp((k.CenterY - 1.6) / 4.1, 0, 1); // embers only below, their light reaches a little higher
+            double depth = Math.Clamp((k.CenterY - 1.6 * Keys.Current.Down) / (4.1 * Keys.Current.Down), 0, 1); // embers only below, their light reaches a little higher
             double coal = .6 * Noise.At(k.CenterX * .8, k.CenterY * 1.1 + time * .16) + .4 * Noise.At(k.CenterX * 1.7 + 30, k.CenterY * 1.6 - time * .3);
             double heat = Math.Clamp(depth * depth * (.2 + 1.15 * coal) * draft, 0, 1);
             var c = Rgb.Lerp(Colors[2], Colors[0], heat);

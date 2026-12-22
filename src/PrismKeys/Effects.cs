@@ -1,6 +1,6 @@
 namespace PrismKeys;
 
-/// <summary>Anything that can colour the 80 keys. Render is called from the player thread.</summary>
+/// <summary>Anything that can colour the keys. Render is called from the player thread.</summary>
 public interface ILightSource
 {
     /// <param name="time">Seconds since the source started, already scaled by the user's speed.</param>
@@ -60,7 +60,7 @@ public abstract class KeyEffect : ILightSource, System.ComponentModel.INotifyPro
 public sealed class ChristmasWave : KeyEffect
 {
     public const double Period = 68.5 / 30;
-    const double AxisTop = 6.5, AxisSlope = 8.0 / 5.25; // F5/F6 at the top, the Down arrow at the bottom
+    const double AxisTop = 6.5, AxisSlope = 8.0 / 5.25; // F5/F6 at the top, the Down arrow at the bottom, on the F75; other sizes stretch it
     const double CyclesPerKey = 0.0265;
 
     // Position in the cycle -> colour slot (0 red, 1 green, 2 white)
@@ -75,10 +75,11 @@ public sealed class ChristmasWave : KeyEffect
 
     public override void Render(double time, Span<Rgb> keys)
     {
+        double across = Keys.Current.Across, slope = AxisSlope * across / Keys.Current.Down;
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double distance = Math.Abs(k.CenterX - AxisSlope * (k.CenterY - .5) - AxisTop);
+            double distance = Math.Abs(k.CenterX - slope * (k.CenterY - .5) - AxisTop * across);
             keys[i] = At(Frac(time / Period - distance * CyclesPerKey));
         }
     }
@@ -125,7 +126,7 @@ public sealed class Rain : KeyEffect
         double dt = Math.Clamp(time - last, 0, .2);
         if (time < last) nextDrop = 0;
         last = time;
-        for (nextDrop -= dt; nextDrop <= 0; nextDrop += .05 + random.NextDouble() * .12)
+        for (nextDrop -= dt; nextDrop <= 0; nextDrop += (.05 + random.NextDouble() * .12) / Keys.Current.Across)
             drops.Add((random.NextDouble() * Keys.Width, -.5, 5 + random.NextDouble() * 4));
         for (int d = drops.Count - 1; d >= 0; d--)
         {

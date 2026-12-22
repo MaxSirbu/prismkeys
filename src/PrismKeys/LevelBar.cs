@@ -6,9 +6,6 @@ public sealed class LevelBar
     public static readonly Rgb Volume = new(40, 170, 255), Muted = new(255, 30, 30), Brightness = new(255, 176, 0);
     const double Shown = 2, Fade = .4; // seconds
 
-    static readonly int[] Row = "1234567890".Select(c => Keys.IndexOf(c.ToString())).ToArray();
-    static readonly int[] Around = new[] { "`", "-", "=", "Backspace" }.Select(Keys.IndexOf).ToArray(); // dark, so the bar stands out
-
     readonly object gate = new();
     double level, since = double.NegativeInfinity;
     Rgb color;
@@ -26,12 +23,14 @@ public sealed class LevelBar
         lock (gate) (level, color, age) = (this.level, this.color, now - since);
         if (age < 0 || age > Shown + Fade) return;
         double seen = age < Shown ? 1 : 1 - (age - Shown) / Fade;
-        for (int j = 0; j < Row.Length; j++)
+        var digits = Keys.Current.Digits;
+        for (int j = 0; j < 10; j++)
         {
-            double fill = Math.Clamp(level * Row.Length - j, 0, 1);
+            double fill = Math.Clamp(level * 10 - j, 0, 1);
             var bar = color.Scale(strength * (j == 0 && fill == 0 ? .15 : fill)); // a faint first key at 0, so the bar is still seen
-            keys[Row[j]] = Rgb.Lerp(keys[Row[j]], bar, seen);
+            int key = digits[(j + 1) % 10]; // 1 to 9, then 0
+            keys[key] = Rgb.Lerp(keys[key], bar, seen);
         }
-        foreach (int k in Around) keys[k] = Rgb.Lerp(keys[k], Rgb.Black, seen);
+        foreach (int k in Keys.Current.BesideDigits) keys[k] = Rgb.Lerp(keys[k], Rgb.Black, seen); // dark, so the bar stands out
     }
 }

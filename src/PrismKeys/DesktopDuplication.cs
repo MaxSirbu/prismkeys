@@ -85,7 +85,7 @@ sealed unsafe class DesktopDuplication : IDisposable
     }
 
     /// <summary>Waits up to the given time for the screen to change. Lost means Windows took it back, as when a game goes full screen: start again.</summary>
-    public Result Read(uint wait, double[] colors)
+    public Result Read(uint wait, KeyLayout layout, double[] colors)
     {
         var frame = new FrameInfo();
         nint resource = 0;
@@ -116,7 +116,7 @@ sealed unsafe class DesktopDuplication : IDisposable
         for (int tries = 0; (ready = map(context, small, 0, 1, 0x100000, &pixels)) == StillDrawing && tries < 200; tries++) Thread.Sleep(1); // rest instead of holding the processor
         if (ready == StillDrawing) return Result.Unchanged;
         if (ready < 0) return Result.Lost;
-        ScreenReader.Average(new ReadOnlySpan<byte>((void*)pixels.Data, (int)(pixels.Row * height)), (int)width, (int)height, (int)pixels.Row, colors);
+        ScreenReader.Average(new ReadOnlySpan<byte>((void*)pixels.Data, (int)(pixels.Row * height)), (int)width, (int)height, (int)pixels.Row, layout, colors);
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)Method(context, 15))(context, small, 0);
         return Result.New;
     }

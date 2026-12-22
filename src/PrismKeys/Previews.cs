@@ -12,12 +12,12 @@ public sealed class Previews
     const double StillFrom = 1, StillTo = 3, Step = 1 / 30.0; // the still is the brightest, most colourful moment in this stretch
     const double PressEvery = .45; // seconds between pretend presses, so effects that react to keys show something
 
-    static readonly int[] Pressed = new[] { "F", "J", "Space", "T", "Enter", "S", "8", "N" }.Select(Keys.IndexOf).ToArray();
+    int[] Pressed = PressedOn(Keys.Current);
 
     readonly Dictionary<string, (string Made, Rgb[] Colors)> stills = new();
     readonly DispatcherTimer timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     readonly Stopwatch clock = new();
-    readonly Rgb[] frame = new Rgb[Keys.Count];
+    Rgb[] frame = new Rgb[Keys.Count];
     readonly Random random = new();
 
     KeyboardView? view;
@@ -25,6 +25,20 @@ public sealed class Previews
     double speed = 1, nextPress;
 
     public Previews() => timer.Tick += (_, _) => Move();
+
+    static int[] PressedOn(KeyLayout layout)
+    {
+        var usual = new[] { "F", "J", "Space", "T", "Enter", "S", "8", "N" }.Select(layout.IndexOf).Where(i => i >= 0).ToArray();
+        return usual.Length > 3 ? usual : Enumerable.Range(0, 8).Select(n => (n * 5 + 3) % layout.All.Length).ToArray(); // a number pad, say
+    }
+
+    /// <summary>Another keyboard: every picture is made again, when it is next shown.</summary>
+    public void LayoutChanged()
+    {
+        Leave();
+        stills.Clear();
+        (Pressed, frame) = (PressedOn(Keys.Current), new Rgb[Keys.Count]);
+    }
 
     public Rgb[] Still(object item) => item switch
     {

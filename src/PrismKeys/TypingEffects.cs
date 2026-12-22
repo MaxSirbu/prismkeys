@@ -3,17 +3,19 @@ namespace PrismKeys;
 /// <summary>What the typing effects need to know about a key.</summary>
 static class Typing
 {
-    public static readonly int Space = Keys.IndexOf("Space"), Enter = Keys.IndexOf("Enter"), Backspace = Keys.IndexOf("Backspace");
+    public static int Space => Keys.Current.Space;
+    public static int Enter => Keys.Current.Enter;
+    public static int Backspace => Keys.Current.Backspace;
 
     public static bool IsLetter(int key) => Keys.All[key].Vk is >= 'A' and <= 'Z';
 
     /// <summary>Keys that put a character on the screen, other than Space.</summary>
-    public static bool IsCharacter(int key) => IsLetter(key) || Keys.All[key].Vk is >= '0' and <= '9' or >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDE;
+    public static bool IsCharacter(int key) => IsLetter(key) || Keys.All[key].Vk is >= '0' and <= '9' or >= 0xBA and <= 0xC0 or >= 0xDB and <= 0xDE or 0xE2 or >= 0x60 and <= 0x6F;
 
-    /// <summary>From a point to the key, where a wide key counts along its whole width.</summary>
+    /// <summary>From a point to the key, where a wide or tall key counts along its whole length.</summary>
     public static double Distance(LedKey k, double x, double y)
     {
-        double dx = Math.Max(0, Math.Abs(k.CenterX - x) - (k.W - 1) / 2), dy = k.CenterY - y;
+        double dx = Math.Max(0, Math.Abs(k.CenterX - x) - (k.W - 1) / 2), dy = Math.Max(0, Math.Abs(k.CenterY - y) - (k.H - 1) / 2);
         return Math.Sqrt(dx * dx + dy * dy);
     }
 }
@@ -64,15 +66,23 @@ public sealed class SoapBubbles : ReactiveEffect
 /// <summary>Small lights rest all over the keyboard. The key pressed pulls the ones around it close, then lets them go back.</summary>
 public sealed class Magnet : ReactiveEffect
 {
-    const int Lights = 14;
     const double Near = 1.2;
-    static readonly (double X, double Y)[] Home =
+    static readonly (double X, double Y)[] Pattern =
     {
         (.6, .6), (4.5, .5), (8.8, .5), (13, .6), (2.4, 2.3), (6.4, 2.2), (10.6, 2.3), (14.8, 2.4),
         (.9, 4.2), (4.6, 4), (8.4, 4.2), (12, 3.9), (15.4, 5), (2, 5.7),
     };
 
-    readonly (double X, double Y, double Vx, double Vy)[] lights = new (double, double, double, double)[Lights];
+    readonly (double X, double Y)[] Home = Rest();
+    readonly (double X, double Y, double Vx, double Vy)[] lights;
+    int Lights => lights.Length;
+
+    public Magnet() => lights = new (double, double, double, double)[Home.Length];
+
+    /// <summary>The same pattern for every keyboard: cut short on a narrow one, repeated on a wide one.</summary>
+    static (double X, double Y)[] Rest() => Enumerable.Range(0, (int)Math.Ceiling(Keys.Width / 16))
+        .SelectMany(n => Pattern.Select(p => (X: p.X + n * 16, Y: p.Y * Keys.Current.Down))).Where(p => p.X < Keys.Width).ToArray();
+
     readonly List<(double X, double Y, double Start)> pulls = new();
     readonly double[] pole = new double[Keys.Count];
 
@@ -243,7 +253,7 @@ public sealed class Eraser : ReactiveEffect
 public sealed class ExplosiveEnter : ReactiveEffect
 {
     const double Pace = 13;
-    static readonly double X = Keys.All[Typing.Enter].CenterX, Y = Keys.All[Typing.Enter].CenterY;
+    readonly double X = Typing.Enter < 0 ? Keys.Width : Keys.All[Typing.Enter].CenterX, Y = Typing.Enter < 0 ? Keys.Height / 2 : Keys.All[Typing.Enter].CenterY;
     readonly double[] glow = new double[Keys.Count];
     readonly List<double> blasts = new(); // when each one started
 

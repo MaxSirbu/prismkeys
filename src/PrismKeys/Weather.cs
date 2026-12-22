@@ -224,7 +224,7 @@ public sealed class Weather : SteppedEffect
         var w = Look();
         now = target = For(w);
         (flash, nextFlash, drift) = (0, 2, 0);
-        for (int i = 0; i < now.Snow * 1.6; i++) flakes.Add((random.NextDouble() * Keys.Width, random.NextDouble() * Keys.Height, .8 + random.NextDouble() * .7, random.NextDouble() * 6.3)); // snow is already falling
+        for (int i = 0; i < now.Snow * 1.6 * Keys.Current.Across; i++) flakes.Add((random.NextDouble() * Keys.Width, random.NextDouble() * Keys.Height, .8 + random.NextDouble() * .7, random.NextDouble() * 6.3)); // snow is already falling
     }
 
     protected override void Step(double time, double dt, Span<Rgb> keys)
@@ -234,9 +234,9 @@ public sealed class Weather : SteppedEffect
         now = Scene.Toward(now, target, 1 - Math.Exp(-dt * .5)); // a new weather takes a few seconds to settle in
         drift += dt * (.25 + (w?.Wind ?? 8) / 45); // clouds and slanted rain follow the wind
 
-        for (nextDrop -= dt * now.Rain; nextDrop <= 0; nextDrop += .4 + random.NextDouble() * 1.2)
+        for (nextDrop -= dt * now.Rain * Keys.Current.Across; nextDrop <= 0; nextDrop += .4 + random.NextDouble() * 1.2)
             drops.Add((random.NextDouble() * (Keys.Width + 2) - 1, -.6, 7 + random.NextDouble() * 4, 0));
-        for (nextFlake -= dt * now.Snow; nextFlake <= 0; nextFlake += .4 + random.NextDouble() * 1.2)
+        for (nextFlake -= dt * now.Snow * Keys.Current.Across; nextFlake <= 0; nextFlake += .4 + random.NextDouble() * 1.2)
             flakes.Add((random.NextDouble() * Keys.Width, -.6, .8 + random.NextDouble() * .7, random.NextDouble() * 6.3));
         Move(drops, dt, 3.2);
         Move(flakes, dt, .6);
@@ -265,7 +265,7 @@ public sealed class Weather : SteppedEffect
 
             if (now.Sun > 0) // the sun sits above the top right corner
             {
-                double dx = k.CenterX - 14.2, dy = k.CenterY + .6;
+                double dx = k.CenterX - (Keys.Width - 1.8), dy = k.CenterY + .6;
                 double glow = Math.Min(1, 1.3 * Math.Exp(-(dx * dx + dy * dy) / 18)) * (.9 + .1 * Math.Sin(time * 1.3));
                 c = Rgb.Lerp(c, new Rgb(255, 205, 60), glow * now.Sun * (1 - now.Clouds * .6));
             }

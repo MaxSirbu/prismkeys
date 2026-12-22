@@ -97,7 +97,7 @@ public sealed class Crossfire : ReactiveEffect
             {
                 var from = Keys.All[key];
                 double age = time - start, away;
-                if (k.Y == from.Y) away = Math.Abs(k.CenterX - from.CenterX) / 24;
+                if (Keys.Current.RowOf[i] == Keys.Current.RowOf[key]) away = Math.Abs(k.CenterX - from.CenterX) / 24;
                 else if (Math.Abs(k.CenterX - from.CenterX) <= k.W / 2 + .01) away = Math.Abs(k.CenterY - from.CenterY) / 12;
                 else continue;
                 double since = age - away; // seconds since the beam got here
@@ -188,8 +188,6 @@ public sealed class HeatMap : ReactiveEffect
 
 public class Lightning : ReactiveEffect
 {
-    static readonly int[][] Rows = Keys.All.Select((k, i) => (k.Y, i)).GroupBy(p => p.Y, p => p.i).OrderBy(g => g.Key).Select(g => g.ToArray()).ToArray();
-
     readonly Random random = new();
     readonly double[] bolt = new double[Keys.Count];
     double flash;
@@ -215,13 +213,14 @@ public class Lightning : ReactiveEffect
     {
         flash = 1;
         bolt[key] = 1;
-        int row = Array.FindIndex(Rows, r => r.Contains(key)), step = row < Rows.Length / 2 ? 1 : -1;
+        var rows = Keys.Current.Rows;
+        int row = Keys.Current.RowOf[key], step = row < rows.Length / 2 ? 1 : -1;
         double x = Keys.All[key].CenterX;
-        for (row += step; row >= 0 && row < Rows.Length; row += step)
+        for (row += step; row >= 0 && row < rows.Length; row += step)
         {
-            double to = Math.Clamp(x + (random.NextDouble() < .5 ? -1 : 1) * (.4 + random.NextDouble() * 1.9), .5, Keys.Width - .5);
+            double to = Math.Clamp(x + (random.NextDouble() < .5 ? -1 : 1) * (.4 + random.NextDouble() * 1.9), .5, Math.Max(.5, Keys.Width - .5));
             double left = Math.Min(x, to), right = Math.Max(x, to);
-            foreach (int i in Rows[row])
+            foreach (int i in rows[row])
                 if (Keys.All[i].CenterX + Keys.All[i].W / 2 > left && Keys.All[i].CenterX - Keys.All[i].W / 2 < right) bolt[i] = 1;
             x = to;
         }
@@ -397,10 +396,16 @@ public sealed class Speedometer : ReactiveEffect
 /// <summary>A small pool simulated on a grid of half-key cells, so waves bounce off the edges and cross each other.</summary>
 public sealed class Water : ReactiveEffect
 {
-    const int W = 33, H = 13;
     const double Cell = .5, Tick = 1 / 60.0, WaveSpeed = 6.5;
-    readonly double[,] height = new double[H, W], speed = new double[H, W];
+    readonly int W, H;
+    readonly double[,] height, speed;
     double owed;
+
+    public Water()
+    {
+        (W, H) = ((int)(Keys.Width / Cell) + 1, (int)(Keys.Height / Cell) + 1);
+        (height, speed) = (new double[H, W], new double[H, W]);
+    }
 
     public override string Id => "water";
     public override string Name => Lang.T("Water", "Apă");
@@ -461,7 +466,8 @@ public sealed class Water : ReactiveEffect
 /// <summary>Every key pressed sends a new color over the whole keyboard, as a wave that starts at that key.</summary>
 public sealed class ColorWaves : ReactiveEffect
 {
-    const double Pace = 14, Edge = 1.6, Farthest = 17.5; // keys per second; how soft the front is; no key is farther than this
+    const double Pace = 14, Edge = 1.6; // keys per second; how soft the front is
+    readonly double farthest = Math.Sqrt(Keys.Width * Keys.Width + Keys.Height * Keys.Height) + .35; // no key is farther than this
     readonly Rgb[] under = new Rgb[Keys.Count]; // what each key shows once every wave has passed
     readonly List<(LedKey From, double Start, Rgb Color)> waves = new();
     double hue;
@@ -487,7 +493,7 @@ public sealed class ColorWaves : ReactiveEffect
 
     protected override void Draw(double time, double dt, Span<Rgb> keys)
     {
-        while (waves.Count > 0 && (time - waves[0].Start) * Pace > Farthest + Edge) Settle(waves[0]); // it has passed every key
+        while (waves.Count > 0 && (time - waves[0].Start) * Pace > farthest + Edge) Settle(waves[0]); // it has passed every key
         for (int i = 0; i < keys.Length; i++)
         {
             var color = under[i];
@@ -513,8 +519,8 @@ public sealed class ColorWaves : ReactiveEffect
 /// <summary>Every key pressed lets a drop of light fall to the bottom row, where the drops gather and slowly melt.</summary>
 public sealed class Gravity : ReactiveEffect
 {
-    const double Fall = 22, Bin = .25, Bottom = 5.75; // keys per second squared; width of a slice of the pool; middle of the bottom row
-    readonly double[] glow = new double[Keys.Count], pool = new double[(int)(Keys.Width / Bin)];
+    const double Fall = 22, Bin = .25; // keys per second squared; width of a slice of the pool
+    readonly double[] glow = new double[Keys.Count], pool = new double[(int)Math.Ceiling(Keys.Width / Bin)];
     readonly List<(double X, double Y, double Speed)> drops = new();
 
     public override string Id => "gravity";
@@ -541,7 +547,7 @@ public sealed class Gravity : ReactiveEffect
             var (x, y, speed) = drops[d];
             speed += Fall * dt;
             y += speed * dt;
-            if (y < Bottom) { drops[d] = (x, y, speed); continue; }
+            if (y < Keys.Height - .5) { drops[d] = (x, y, speed); continue; }
             drops.RemoveAt(d);
             for (int b = 0; b < pool.Length; b++) // it lands and spreads a little to both sides
             {
@@ -556,15 +562,15 @@ public sealed class Gravity : ReactiveEffect
             double lit = 0;
             foreach (var (x, y, _) in drops)
             {
-                double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - .5);
+                double dx = Math.Max(0, Math.Abs(x - k.CenterX) - k.W / 2), dy = Math.Max(0, Math.Abs(y - k.CenterY) - k.H / 2);
                 lit = Math.Max(lit, 1 - Math.Sqrt(dx * dx + dy * dy) / .6);
             }
             glow[i] = Math.Max(glow[i] * Math.Exp(-dt * 9), lit); // a short tail above each drop
 
             double gathered = 0;
-            if (k.Y >= 5)
+            if (Keys.Current.Floor[i])
             {
-                int from = (int)(k.X / Bin), to = Math.Min(pool.Length, (int)Math.Round((k.X + k.W) / Bin));
+                int from = Math.Min(pool.Length - 1, (int)(k.X / Bin)), to = Math.Min(pool.Length, (int)Math.Round((k.X + k.W) / Bin));
                 double most = 0;
                 for (int b = from; b < to; b++) (gathered, most) = (gathered + pool[b], Math.Max(most, pool[b]));
                 gathered = Math.Min(1, (gathered / Math.Max(1, to - from) + most) / 2); // a drop at one end of the space bar still shows on it

@@ -31,7 +31,7 @@ public abstract class MusicEffect : SteppedEffect
 /// <summary>A spectrum: each column is a band of pitches, low on the left, and fills up from the space bar row.</summary>
 public sealed class Equalizer : MusicEffect
 {
-    readonly double[] peak = new double[17];
+    readonly double[] peak = new double[Math.Max(2, (int)Math.Round(Keys.Width) + 1)];
 
     public override string Id => "equalizer";
     public override string Name => Lang.T("Equalizer", "Egalizator");
@@ -56,15 +56,17 @@ public sealed class Equalizer : MusicEffect
         for (int c = 0; c < peak.Length; c++)
             peak[c] = Math.Max(At(c / (peak.Length - 1.0)), peak[c] - dt * .35); // a cap on each bar that sinks slowly
 
+        int rows = Keys.Current.Rows.Length;
+        double middle = Math.Max(.1, (rows - 1) * .4); // the row with the middle colour: the third of six
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];
-            double place = k.CenterX / Keys.Width, height = At(place) * 6;
-            int row = (int)Math.Round(5 - k.Y);                       // 0 is the space bar row, 5 the F row
+            double place = k.CenterX / Keys.Width, height = At(place) * rows;
+            int row = rows - 1 - Keys.Current.RowOf[i];                // 0 is the space bar row
             double fill = Math.Clamp(height - row, 0, 1);              // part of this key under the bar
-            var bar = row < 2 ? Rgb.Lerp(Colors[0], Colors[1], row / 2.0) : Rgb.Lerp(Colors[1], Colors[2], (row - 2) / 3.0);
+            var bar = row < middle ? Rgb.Lerp(Colors[0], Colors[1], row / middle) : Rgb.Lerp(Colors[1], Colors[2], (row - middle) / (rows - 1 - middle));
             var color = Rgb.Lerp(Colors[3], bar, fill);
-            double cap = peak[(int)Math.Round(place * (peak.Length - 1))] * 6;
+            double cap = peak[(int)Math.Round(place * (peak.Length - 1))] * rows;
             if (cap > 1 && (int)Math.Ceiling(cap) - 1 == row && fill < .5) color = Rgb.Lerp(color, Colors[2], .7);
             keys[i] = color;
         }
@@ -83,7 +85,7 @@ public sealed class MusicPulse : MusicEffect
     protected override void Step(double time, double dt, Span<Rgb> keys)
     {
         Hear(dt);
-        const double middleX = 7.5, middleY = 3.2, farthest = 8.4;
+        double middleX = 7.5 * Keys.Current.Across, middleY = 3.2 * Keys.Current.Down, farthest = Math.Max(8.4 * Keys.Current.Across, Keys.Height * .8);
         for (int i = 0; i < keys.Length; i++)
         {
             var k = Keys.All[i];

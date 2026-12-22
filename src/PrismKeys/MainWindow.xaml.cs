@@ -19,11 +19,11 @@ public partial class MainWindow : Window
     readonly Store store;
     readonly Settings settings;
     readonly Player player;
-    readonly KeyEffect[] effects = KeyEffect.CreateAll();
+    readonly KeyEffect[] effects = KeyEffect.CreateAll(); // made again in place when the keyboard changes
     readonly List<string> order; // effect ids as listed, without regard to favorites
     readonly ListDrag drag;
     readonly ObservableCollection<Animation> animations;
-    readonly Rgb[] shown = new Rgb[Keys.Count];
+    Rgb[] shown = new Rgb[Keys.Count];
     readonly DispatcherTimer screenTimer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -112,6 +112,46 @@ public partial class MainWindow : Window
         ShowEmptyHint();
     }
 
+    // ---- another keyboard
+
+    bool changingLayout;
+
+    /// <summary>Everything drawn and played moves to another set of keys: effects are made for it, own animations keep their colours by key.</summary>
+    internal void UseLayout(KeyLayout next)
+    {
+        if (next.Same(Keys.Current)) return;
+        int frame = FrameIndex;
+        changingLayout = true;
+        previews.Leave();
+        player.ChangeLayout(next, () =>
+        {
+            var made = KeyEffect.CreateAll();
+            for (int i = 0; i < effects.Length; i++)
+            {
+                var old = effects[i];
+                (made[i].Speed, made[i].Colors, made[i].Favorite) = (old.Speed, old.Colors, old.Favorite);
+                if (earlier.IndexOf(old) is >= 0 and var at) earlier[at] = made[i];
+                if (effect == old) effect = made[i];
+                if (menuFor == old) menuFor = made[i];
+                effects[i] = made[i];
+            }
+            foreach (var a in animations) a.Fit(next);
+            return (ILightSource?)animation ?? effect!;
+        });
+        shown = new Rgb[Keys.Count];
+        undo.Clear(); // its frames are of the other keyboard
+        previews.LayoutChanged();
+        listed.Refresh();
+        EffectList.SelectedItem = animation == null ? effect : null;
+        changingLayout = false;
+        SortEffects();
+        RefreshCards(EffectList);
+        RefreshCards(AnimationList);
+        if (animation != null) RebuildTimeline(frame);
+        Board.InvalidateVisual();
+        UpdateScreen();
+    }
+
     static string AnimationKey(Animation a) => "file:" + Path.GetFileName(a.Path);
 
     Button Swatch(Rgb c, string name)
@@ -137,7 +177,7 @@ public partial class MainWindow : Window
 
     void EffectPicked(object s, SelectionChangedEventArgs e)
     {
-        if (EffectList.SelectedItem is not KeyEffect picked || picked == effect && animation == null) return; // the same one, found again after filtering
+        if (changingLayout || EffectList.SelectedItem is not KeyEffect picked || picked == effect && animation == null) return; // the same one, found again after filtering
         Remember(picked);
         if (started)
         {
@@ -631,10 +671,10 @@ public partial class MainWindow : Window
         ReplaceFrame(frame);
     }
 
-    void ReplaceFrame(Rgb[] colors)
+    void ReplaceFrame(Rgb[] colors, bool whole = false)
     {
         int i = FrameIndex;
-        animation!.SetFrame(i, colors);
+        animation!.SetFrame(i, colors, whole);
         ((ListBoxItem)Timeline.Items[i]).Content = new FrameThumb(colors);
         Changed();
     }
@@ -666,7 +706,7 @@ public partial class MainWindow : Window
         SetPlaying(false);
         var frame = new Rgb[Keys.Count];
         Array.Fill(frame, c);
-        ReplaceFrame(frame);
+        ReplaceFrame(frame, whole: true);
     }
 
     void PushUndo()
@@ -848,6 +888,7 @@ public partial class MainWindow : Window
 
     void AddToList(Animation a)
     {
+        a.Fit(Keys.Current);
         animations.Add(a);
         ShowEmptyHint();
         AnimationList.SelectedItem = a;

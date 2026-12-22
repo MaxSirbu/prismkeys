@@ -41,11 +41,12 @@ public sealed class Device : IDisposable
         return null;
     }
 
-    public void Send(ReadOnlySpan<Rgb> colors)
+    public void Send(KeyLayout layout, ReadOnlySpan<Rgb> colors)
     {
-        for (int i = 0; i < Keys.Count; i++)
+        foreach (var (id, led) in AulaModel.F75.Leds)
         {
-            int at = 8 + Keys.All[i].Led * 3;
+            int i = layout.IndexOf(id), at = 8 + led * 3;
+            if (i < 0) continue;
             (packet[at], packet[at + 1], packet[at + 2]) = (colors[i].R, colors[i].G, colors[i].B);
         }
         SetFeature(packet);

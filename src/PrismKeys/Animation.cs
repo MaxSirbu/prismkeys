@@ -10,7 +10,12 @@ public sealed class Animation : ILightSource
     public const int MinFrameMs = 40, MaxFrameMs = 2000, MaxFrames = 1000;
 
     readonly object gate = new();
+    KeyLayout layout = Keys.Current;
     List<Rgb[]> frames = new() { new Rgb[Keys.Count] };
+
+    /// <summary>What a frame has on keys that the keyboard in use does not, so drawing on a small one does not lose the rest of an animation.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Rgb[], Dictionary<string, Rgb>> elsewhere = new();
+
     int frameMs = 150;
 
     public string Name { get; set; } = Lang.T("New animation", "Animație nouă"); // a property, so the list can bind to it
@@ -25,7 +30,49 @@ public sealed class Animation : ILightSource
     public Rgb[] Frame(int i) { lock (gate) return frames[i]; }
     public Rgb[][] Snapshot() { lock (gate) return frames.ToArray(); }
     public void Restore(Rgb[][] snapshot) { lock (gate) frames = snapshot.ToList(); }
-    public void SetFrame(int i, Rgb[] colors) { lock (gate) frames[i] = colors; }
+    /// <param name="whole">The frame is made anew, so nothing is kept on keys this keyboard does not have.</param>
+    public void SetFrame(int i, Rgb[] colors, bool whole = false)
+    {
+        lock (gate)
+        {
+            if (!whole && elsewhere.TryGetValue(frames[i], out var rest)) elsewhere.AddOrUpdate(colors, rest);
+            frames[i] = colors;
+        }
+    }
+
+    /// <summary>Moves the frames to another keyboard: every key keeps its colour, and keys it does not have are remembered.</summary>
+    public void Fit(KeyLayout to)
+    {
+        lock (gate)
+        {
+            if (layout == to) return;
+            var done = new Dictionary<Rgb[], Rgb[]>(ReferenceEqualityComparer.Instance); // a picture that is repeated stays one picture
+            for (int f = 0; f < frames.Count; f++)
+            {
+                if (!done.TryGetValue(frames[f], out var next)) done[frames[f]] = next = Place(ById(frames[f], layout), to);
+                frames[f] = next;
+            }
+            layout = to;
+        }
+    }
+
+    static Dictionary<string, Rgb> ById(Rgb[] frame, KeyLayout on)
+    {
+        var colors = elsewhere.TryGetValue(frame, out var rest) ? new Dictionary<string, Rgb>(rest, StringComparer.OrdinalIgnoreCase) : new(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < frame.Length; i++) if (!frame[i].IsBlack) colors[on.All[i].Id] = frame[i];
+        return colors;
+    }
+
+    static Rgb[] Place(Dictionary<string, Rgb> colors, KeyLayout on)
+    {
+        var frame = new Rgb[on.All.Length];
+        Dictionary<string, Rgb>? rest = null;
+        foreach (var (id, c) in colors)
+            if (on.IndexOf(id) is >= 0 and var i) frame[i] = c;
+            else if (KeyInfo.Known(id)) (rest ??= new(StringComparer.OrdinalIgnoreCase))[id] = c;
+        if (rest != null) elsewhere.AddOrUpdate(frame, rest);
+        return frame;
+    }
     public void Insert(int i, Rgb[] colors) { lock (gate) frames.Insert(i, colors); }
     public void Remove(int i) { lock (gate) if (frames.Count > 1) frames.RemoveAt(i); }
     public void Swap(int a, int b) { lock (gate) (frames[a], frames[b]) = (frames[b], frames[a]); }
@@ -52,13 +99,14 @@ public sealed class Animation : ILightSource
                 part = Smooth ? position - (int)position : 0;
             }
         }
+        if (now.Length != keys.Length || next.Length != keys.Length) { keys.Clear(); return; } // made for another keyboard and not fitted yet
         for (int i = 0; i < keys.Length; i++) keys[i] = part == 0 ? now[i] : Rgb.Lerp(now[i], next[i], part);
     }
 
-    public static Animation FromFrames(List<Rgb[]> frames, int frameMs, bool smooth)
+    public static Animation FromFrames(KeyLayout layout, List<Rgb[]> frames, int frameMs, bool smooth)
     {
         if (frames.Count is 0 or > MaxFrames) throw new ArgumentOutOfRangeException(nameof(frames));
-        return new Animation { frames = frames, FrameMs = frameMs, Smooth = smooth };
+        return new Animation { layout = layout, frames = frames, FrameMs = frameMs, Smooth = smooth };
     }
 
     // ---- files: { "name", "frameMs", "smooth", "frames": [ { "Esc": "#FF0000", ... } ] }, unlit keys are left out
@@ -70,23 +118,27 @@ public sealed class Animation : ILightSource
         WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public string ToJson() => JsonSerializer.Serialize(new FileData(Name, FrameMs, Smooth, Snapshot().Select(f =>
-        Enumerable.Range(0, f.Length).Where(i => !f[i].IsBlack).ToDictionary(i => Keys.All[i].Id, i => f[i].ToString())).ToList<Dictionary<string, string>?>()), Json);
+    public string ToJson()
+    {
+        List<Dictionary<string, string>?> all;
+        lock (gate) all = frames.Select(f => ById(f, layout).ToDictionary(p => p.Key, p => p.Value.ToString())).ToList<Dictionary<string, string>?>();
+        return JsonSerializer.Serialize(new FileData(Name, FrameMs, Smooth, all), Json);
+    }
 
     public static Animation FromJson(string text)
     {
         var data = JsonSerializer.Deserialize<FileData>(text, Json);
         if (data?.Frames is not { Count: > 0 }) throw new InvalidDataException(Lang.T("The file has no frames.", "Fișierul nu conține cadre."));
         if (data.Frames.Count > MaxFrames) throw new InvalidDataException(Lang.T($"The file has more than {MaxFrames} frames.", $"Fișierul are peste {MaxFrames} de cadre."));
+        var layout = Keys.Current;
         var frames = data.Frames.Select(f =>
         {
-            var colors = new Rgb[Keys.Count];
-            foreach (var (id, color) in f ?? new())
-                if (Keys.IndexOf(id) is >= 0 and var i && Rgb.TryParse(color, out var c)) colors[i] = c;
-            return colors;
+            var colors = new Dictionary<string, Rgb>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (id, color) in f ?? new()) if (Rgb.TryParse(color, out var c)) colors[id] = c;
+            return Place(colors, layout);
         }).ToList();
         var name = string.IsNullOrWhiteSpace(data.Name) ? Lang.T("Animation", "Animație") : data.Name.Trim();
-        return new Animation { Name = name.Length > 60 ? name[..60] : name, FrameMs = data.FrameMs, Smooth = data.Smooth, frames = frames };
+        return new Animation { Name = name.Length > 60 ? name[..60] : name, FrameMs = data.FrameMs, Smooth = data.Smooth, layout = layout, frames = frames };
     }
 }
 

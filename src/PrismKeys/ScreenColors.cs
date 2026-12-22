@@ -50,7 +50,8 @@ sealed class ScreenReader
     static readonly double[] Light = Enumerable.Range(0, 256).Select(v => Math.Pow(v / 255.0, 2.2)).ToArray();
 
     readonly object gate = new();
-    readonly double[] latest = new double[Keys.Count * 3];
+    KeyLayout layout = Keys.Current;
+    double[] latest = new double[Keys.Count * 3];
     long asked;
     bool reading;
 
@@ -63,7 +64,7 @@ sealed class ScreenReader
         lock (gate)
         {
             asked = Environment.TickCount64;
-            latest.CopyTo(to, 0);
+            if (latest.Length == to.Length) latest.CopyTo(to, 0); // otherwise the keyboard has just changed: right again after the next reading
             if (reading) return;
             reading = true;
             new Thread(Read) { IsBackground = true, Name = "Screen", Priority = ThreadPriority.BelowNormal }.Start();
@@ -74,7 +75,8 @@ sealed class ScreenReader
 
     void Read()
     {
-        var colors = new double[latest.Length];
+        var made = layout;
+        var colors = new double[made.All.Length * 3];
         using var plain = new PlainScreen();
         DesktopDuplication? card = null;
         long tryCardAt = 0, retry = FirstRetry;
@@ -83,6 +85,11 @@ sealed class ScreenReader
         {
             while (true)
             {
+                if (made != Keys.Current) lock (gate)
+                {
+                    made = layout = Keys.Current;
+                    (colors, latest, first) = (new double[made.All.Length * 3], new double[made.All.Length * 3], true);
+                }
                 if (card == null && MayDuplicate && Environment.TickCount64 >= tryCardAt)
                 {
                     card = DesktopDuplication.Start();
@@ -90,10 +97,10 @@ sealed class ScreenReader
                 }
 
                 bool fresh;
-                if (card == null || first) fresh = plain.Read(colors); // the card tells only about changes, so a still screen needs one plain reading
+                if (card == null || first) fresh = plain.Read(made, colors); // the card tells only about changes, so a still screen needs one plain reading
                 else
                 {
-                    var result = card.Read(100, colors);
+                    var result = card.Read(100, made, colors);
                     fresh = result == DesktopDuplication.Result.New;
                     if (fresh) retry = FirstRetry;
                     if (result == DesktopDuplication.Result.Lost)
@@ -124,13 +131,13 @@ sealed class ScreenReader
     }
 
     /// <summary>The colour of every key from a picture with 4 bytes a pixel: blue, green, red, unused.</summary>
-    internal static void Average(ReadOnlySpan<byte> pixels, int width, int height, int stride, double[] colors)
+    internal static void Average(ReadOnlySpan<byte> pixels, int width, int height, int stride, KeyLayout layout, double[] colors)
     {
-        for (int i = 0; i < Keys.Count; i++)
+        for (int i = 0; i < layout.All.Length; i++)
         {
-            var k = Keys.All[i];
-            int left = (int)(k.X / Keys.Width * width), right = Math.Max(left + 1, (int)((k.X + k.W) / Keys.Width * width));
-            int top = (int)(k.Y / Keys.Height * height), bottom = Math.Max(top + 1, (int)((k.Y + 1) / Keys.Height * height));
+            var k = layout.All[i];
+            int left = Math.Clamp((int)(k.X / layout.Width * width), 0, width - 1), right = Math.Clamp((int)((k.X + k.W) / layout.Width * width), left + 1, width);
+            int top = Math.Clamp((int)(k.Y / layout.Height * height), 0, height - 1), bottom = Math.Clamp((int)((k.Y + k.H) / layout.Height * height), top + 1, height);
             double r = 0, g = 0, b = 0;
             for (int y = top; y < bottom; y++)
             {
@@ -164,13 +171,13 @@ sealed class PlainScreen : IDisposable
         SetStretchBltMode(memory, 3); // takes single pixels instead of blending all of them: much lighter, and plenty for an average
     }
 
-    public bool Read(double[] colors)
+    public bool Read(KeyLayout layout, double[] colors)
     {
         nint screen = GetDC(0);
         bool ok = bits != 0 && StretchBlt(memory, 0, 0, Width, Height, screen, 0, 0, GetSystemMetrics(0), GetSystemMetrics(1), 0xCC0020);
         GdiFlush();
         ReleaseDC(0, screen);
-        if (ok) unsafe { ScreenReader.Average(new ReadOnlySpan<byte>((void*)bits, Width * Height * 4), Width, Height, Width * 4, colors); }
+        if (ok) unsafe { ScreenReader.Average(new ReadOnlySpan<byte>((void*)bits, Width * Height * 4), Width, Height, Width * 4, layout, colors); }
         return ok;
     }
 

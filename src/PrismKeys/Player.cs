@@ -13,7 +13,7 @@ public sealed class Player : IDisposable
 
     readonly Thread thread;
     readonly object gate = new();
-    readonly Rgb[] shown = new Rgb[Keys.Count];
+    Rgb[] shown = new Rgb[Keys.Count];
     volatile bool quit, live, visible = true;
     ILightSource source;
     double time, speed = 1;
@@ -45,6 +45,17 @@ public sealed class Player : IDisposable
         lock (gate) (source, speed, time) = (next, atSpeed, 0);
     }
 
+    /// <summary>Changes the keyboard the lights are made for. What played was made for the old one, so the caller gives it anew.</summary>
+    internal void ChangeLayout(KeyLayout next, Func<ILightSource> again)
+    {
+        lock (gate)
+        {
+            Keys.Current = next;
+            source = again();
+            shown = new Rgb[Keys.Count];
+        }
+    }
+
     /// <summary>Shows a level on the number keys for a moment, as the volume is shown.</summary>
     public void ShowLevel(double level, Rgb color) => bar.Show(level, color, Seconds);
 
@@ -52,7 +63,7 @@ public sealed class Player : IDisposable
     double Seconds => clock.Elapsed.TotalSeconds;
 
     /// <summary>The colours on screen: full strength, so dimming the keyboard does not hide the drawing.</summary>
-    public void CopyShown(Rgb[] to) { lock (gate) shown.CopyTo(to, 0); }
+    public void CopyShown(Rgb[] to) { lock (gate) if (to.Length == shown.Length) shown.CopyTo(to, 0); }
 
     void Run()
     {
@@ -82,13 +93,16 @@ public sealed class Player : IDisposable
                 }
 
                 ILightSource current;
-                lock (gate) current = source;
-                if (current is IKeyReactive reactive) { WatchKeys(reactive, report: watching == reactive); watching = reactive; }
+                KeyLayout layout;
+                lock (gate) (current, layout) = (source, Keys.Current);
+                if (current is IKeyReactive reactive) { WatchKeys(reactive, layout, report: watching == reactive); watching = reactive; }
                 else watching = null;
 
                 lock (gate)
                 {
                     time += dt * speed;
+                    layout = Keys.Current;
+                    if (colors.Length != Keys.Count) colors = new Rgb[Keys.Count];
                     source.Render(time, colors);
                     colors.CopyTo(shown, 0);
                 }
@@ -115,8 +129,8 @@ public sealed class Player : IDisposable
                         {
                             double level = Brightness;
                             if (level < 1) for (int i = 0; i < colors.Length; i++) colors[i] = colors[i].Dim(level);
-                            bar.Draw(colors, now, level <= 0 ? 0 : Math.Max(level, .3)); // still readable on a dimmed keyboard, but not when it is turned off
-                            device.Send(colors);
+                            lock (gate) if (layout == Keys.Current) bar.Draw(colors, now, level <= 0 ? 0 : Math.Max(level, .3)); // still readable on a dimmed keyboard, but not when it is turned off
+                            device.Send(layout, colors);
                             Link = LinkState.Sending;
                             FramesSent++;
                         }
@@ -140,15 +154,16 @@ public sealed class Player : IDisposable
         }
     }
 
-    readonly bool[] down = new bool[Keys.Count];
+    bool[] down = Array.Empty<bool>();
 
     /// <summary>Looks at which keys are down right now. Nothing is stored apart from the previous up/down state.</summary>
-    void WatchKeys(IKeyReactive target, bool report)
+    void WatchKeys(IKeyReactive target, KeyLayout layout, bool report)
     {
-        for (int i = 0; i < Keys.Count; i++)
+        if (down.Length != layout.All.Length) (down, report) = (new bool[layout.All.Length], false);
+        for (int i = 0; i < down.Length; i++)
         {
-            if (Keys.All[i].Vk == 0) continue;
-            short state = GetAsyncKeyState(Keys.All[i].Vk);
+            if (layout.All[i].Vk == 0) continue;
+            short state = GetAsyncKeyState(layout.All[i].Vk);
             bool isDown = state < 0, tapped = (state & 1) != 0; // tapped: went down and up between two looks
             if (report && (isDown || tapped) && !down[i]) target.KeyPressed(i);
             down[i] = isDown;

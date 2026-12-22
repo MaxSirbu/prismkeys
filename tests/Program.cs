@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PrismKeys;
 
-static class Program
+static partial class Program
 {
     static int failed;
     static string output = "";
@@ -33,7 +33,7 @@ static class Program
         if (Directory.Exists(data)) Directory.Delete(data, true);
 
         WeatherSource.Get = FakeOpenMeteo; // the tests never go online
-        // "--part effects", "--part inputs" and "--part window" can run side by side, each with its own output folder
+        // "--part effects", "--part inputs", "--part keyboards" and "--part window" can run side by side, each with its own output folder
         int partAt = Array.IndexOf(args, "--part");
         bool Part(string name) => partAt < 0 || args[partAt + 1] == name;
         if (Part("effects"))
@@ -41,6 +41,11 @@ static class Program
             Layout();
             Effects();
             WeatherTests();
+        }
+        if (Part("keyboards"))
+        {
+            Shapes();
+            OtherSizes();
         }
         if (Part("inputs"))
         {
@@ -62,7 +67,8 @@ static class Program
 
     static void Layout()
     {
-        Check("80 keys, each with its own LED", Keys.Count == 80 && Keys.All.Select(k => k.Led).Distinct().Count() == 80);
+        var leds = AulaModel.F75.Leds.ToDictionary(l => l.Id, l => l.Led);
+        Check("80 keys, each with its own LED", Keys.Count == 80 && Keys.All.All(k => leds.ContainsKey(k.Id)) && leds.Values.Distinct().Count() == 80);
         Check("no two keys overlap", !Keys.All.Any(a => Keys.All.Any(b => a != b && a.Y == b.Y && a.X < b.X + b.W && b.X < a.X + a.W)));
         var ini = Environment.GetEnvironmentVariable("AULA_KB_INI");
         if (!File.Exists(ini)) { Console.WriteLine("skip KB.ini comparison (AULA_KB_INI is not set to the vendor's file)"); return; }
@@ -73,7 +79,7 @@ static class Program
             n++;
             int i = Keys.IndexOf(m.Groups[1].Value);
             int vk = Convert.ToInt32(m.Groups[2].Value, 16);
-            if (i < 0 || Keys.All[i].Led != int.Parse(m.Groups[3].Value) || (Keys.All[i].Vk != vk && Keys.All[i].Id != "Fn")) wrong.Add(m.Groups[1].Value);
+            if (i < 0 || leds[Keys.All[i].Id] != int.Parse(m.Groups[3].Value) || (Keys.All[i].Vk != vk && Keys.All[i].Id != "Fn")) wrong.Add(m.Groups[1].Value);
         }
         Check($"{n} keys match the vendor's KB.ini {string.Join(" ", wrong)}", n == 80 && wrong.Count == 0);
     }
@@ -173,13 +179,13 @@ static class Program
         (double R, double G, double B) Key(string id) { int i = Keys.IndexOf(id) * 3; return (colors[i], colors[i + 1], colors[i + 2]); }
 
         Paint((x, y) => x < w / 2 ? new(255, 0, 0) : y < h / 2 ? new(0, 255, 0) : new(0, 0, 255));
-        ScreenReader.Average(pixels, w, h, w * 4, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, Keys.Current, colors);
         Check("screen: left red, top right green, bottom right blue", Key("A") == (1, 0, 0) && Key("Esc") == (1, 0, 0) && Key("Delete") == (0, 1, 0) && Key("Right") == (0, 0, 1));
         Paint((_, _) => new(128, 128, 128));
-        ScreenReader.Average(pixels, w, h, w * 4, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, Keys.Current, colors);
         Check("screen: gray stays gray", colors.Max() - colors.Min() < 1e-6 && colors[0] is > .2 and < .6);
         Paint((_, _) => new(0, 0, 0));
-        ScreenReader.Average(pixels, w, h, w * 4, colors);
+        ScreenReader.Average(pixels, w, h, w * 4, Keys.Current, colors);
         Check("screen: black stays black", colors.All(c => c == 0));
 
         // a new scene must glide onto the keys, but quickly; small flicker is softened
