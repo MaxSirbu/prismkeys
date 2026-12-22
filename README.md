@@ -15,7 +15,7 @@ The goal is to support every RGB keyboard. Today it is only the one above.
 
 ## Features
 
-- **37 effects.** 24 play by themselves, such as Christmas wave, Snowfall, Sunrise and sunset, the Weather in your city, a Clock on the number row and a Snake game that plays itself. 13 react to the keys you press, such as Lightning, Water, Color waves, Gravity and a typing Speedometer.
+- **50 effects.** 29 play by themselves, such as Christmas wave, Snowfall, an Eclipse, a Fireplace, the Weather in your city, a Clock on the number row and a Snake game that plays itself. 21 react to the keys you press, such as Lightning, Water, Dominoes, Soap bubbles, a Word trail and an Explosive Enter.
 - **Music.** Two effects follow the sound your computer plays: an Equalizer and a Music pulse.
 - **Screen colors.** One of the effects makes the keys follow the colors on your main screen, for films and games.
 - **Adjustable.** Every effect has a speed, and most let you pick the colors.
@@ -46,7 +46,7 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 ## Good to know
 
 - **It does not change the keyboard.** PrismKeys only asks for the model and sends live colors, which the keyboard does not store. It never touches the firmware.
-- **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere.
+- **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere. Today's map counts how often each key was pressed, not in what order, and forgets it at midnight or when the app closes.
 - **And the sound.** The music effects listen to what goes to your speakers, never to the microphone, and only while they are playing. The sound is turned into levels and dropped at once.
 - **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
 - **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. Nothing else leaves the computer, and nothing at all while another effect plays.
@@ -65,7 +65,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/PrismKeys/Device.cs` | The only code that talks to the keyboard |
 | `src/PrismKeys/Keys.cs` | Position and LED index of every key |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
-| `src/PrismKeys/KeyEffects.cs` | Effects that react to keys |
+| `src/PrismKeys/LightEffects.cs` | Eclipse, neon, disco ball, candle and fireplace |
+| `src/PrismKeys/KeyEffects.cs`, `TypingEffects.cs` | Effects that react to keys |
 | `src/PrismKeys/MusicEffects.cs`, `Sound.cs` | The music effects, and how they listen |
 | `src/PrismKeys/MediaImport.cs` | Turning a GIF or a video into an animation |
 | `src/PrismKeys/LevelBar.cs` | The volume and brightness shown on the number keys |

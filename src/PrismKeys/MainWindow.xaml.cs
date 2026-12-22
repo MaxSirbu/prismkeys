@@ -196,6 +196,7 @@ public partial class MainWindow : Window
             {
                 CityBox.Text = settings.WeatherPlace?.Name ?? "";
                 PlaceChoices.Children.Clear();
+                searchNote = null;
                 ShowWeather();
             }
         }
@@ -489,6 +490,7 @@ public partial class MainWindow : Window
     // ---- the city of the Weather effect
 
     bool otherPlaces; // the last search found more than one city
+    Func<string>? searchNote; // what the search is doing or why it found nothing; stays until the next search
 
     void CityKeyDown(object s, System.Windows.Input.KeyEventArgs e)
     {
@@ -503,20 +505,23 @@ public partial class MainWindow : Window
         if (name.Length == 0) { CityBox.Focus(); return; }
         FindCityButton.IsEnabled = false;
         PlaceChoices.Children.Clear();
-        WeatherStatus.Text = Lang.T("Looking for the city…", "Caut orașul…");
+        searchNote = () => Lang.T("Looking for the city…", "Caut orașul…");
+        ShowWeather();
         otherPlaces = false;
         List<WeatherPlace> found;
         try { found = await WeatherSource.Search(name); }
         catch (Exception x) when (x is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            WeatherStatus.Text = Lang.T("Could not reach Open-Meteo. Check the internet connection and try again.", "Nu am putut ajunge la Open-Meteo. Verifică internetul și încearcă din nou.");
+            searchNote = () => Lang.T("Could not reach Open-Meteo. Check the internet connection and try again.", "Nu am putut ajunge la Open-Meteo. Verifică internetul și încearcă din nou.");
+            ShowWeather();
             return;
         }
         finally { FindCityButton.IsEnabled = true; }
 
         if (found.Count == 0)
         {
-            WeatherStatus.Text = Lang.T($"No city called “{name}” was found. Try writing it another way.", $"Nu am găsit orașul „{name}”. Încearcă să-l scrii altfel.");
+            searchNote = () => Lang.T($"No city called “{name}” was found. Try writing it another way.", $"Nu am găsit orașul „{name}”. Încearcă să-l scrii altfel.");
+            ShowWeather();
             return;
         }
         PickPlace(found[0]);
@@ -533,6 +538,7 @@ public partial class MainWindow : Window
 
     void PickPlace(WeatherPlace place)
     {
+        searchNote = null;
         settings.WeatherPlace = place;
         WeatherSource.Shared.Place = place;
         CityBox.Text = place.Name;
@@ -543,7 +549,7 @@ public partial class MainWindow : Window
     void ShowWeather()
     {
         var source = WeatherSource.Shared;
-        string text = source.Place is not { } place
+        string text = searchNote != null ? searchNote() : source.Place is not { } place
             ? Lang.T("Type your city and press Find. Until then the keyboard breathes slowly in blue.", "Scrie orașul și apasă Caută. Până atunci tastatura respiră încet în albastru.")
             : source.Problem ?? (source.Known is { } now
                 ? Lang.T($"{place.Name}: {now.Describe()}. Updated at {now.Fetched.ToLocalTime():HH:mm}.", $"{place.Name}: {now.Describe()}. Actualizat la {now.Fetched.ToLocalTime():HH:mm}.")

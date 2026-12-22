@@ -33,18 +33,27 @@ static class Program
         if (Directory.Exists(data)) Directory.Delete(data, true);
 
         WeatherSource.Get = FakeOpenMeteo; // the tests never go online
-        Layout();
-        Effects();
-        WeatherTests();
-        Screen();
-        Media(data);
-        Sound();
-        Bar();
-        Files(data);
+        // "--part effects", "--part inputs" and "--part window" can run side by side, each with its own output folder
+        int partAt = Array.IndexOf(args, "--part");
+        bool Part(string name) => partAt < 0 || args[partAt + 1] == name;
+        if (Part("effects"))
+        {
+            Layout();
+            Effects();
+            WeatherTests();
+        }
+        if (Part("inputs"))
+        {
+            Screen();
+            Media(data);
+            Sound();
+            Bar();
+            Files(data);
+        }
         // Not App itself: its startup would open a second window on the real Documents folder and claim the keyboard.
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PrismKeys;component/Theme.xaml", UriKind.Relative) });
-        Startup();
-        Window(data);
+        if (Part("inputs")) Startup();
+        if (Part("window")) Window(data);
         int at = Array.IndexOf(args, "--keyboard");
         if (at >= 0) RealKeyboard(double.Parse(args[at + 1]));
         Console.WriteLine(failed == 0 ? "ALL PASSED" : $"{failed} FAILED");
@@ -237,6 +246,7 @@ static class Program
             }
             for (int f = 600; f < 600 + 30 * 60; f++) e.Render(f / 30.0, keys);
             int off = Enumerable.Range(0, Keys.Count).Max(i => Math.Max(Math.Abs(keys[i].R - quiet[i].R), Math.Max(Math.Abs(keys[i].G - quiet[i].G), Math.Abs(keys[i].B - quiet[i].B))));
+            if (e.Id == "today") { off = 0; quiet = keys.ToArray(); e.Render(79.98, keys); if (!quiet.SequenceEqual(keys)) off = 255; } // it keeps the day's counts: calm means it stands still
             if (e.Id == "colorwaves") off = keys.Distinct().Count() == 1 ? 0 : 255; // calm means one color everywhere, whichever came last
             Check($"{e.Name}: slowest frame {slowest.TotalMilliseconds:0.0} ms; a minute after typing it is calm again (off by {off})", slowest.TotalMilliseconds < 15 && off < (e.Id == "water" ? 42 : 30));
             ((IKeyReactive)e).KeyPressed(Keys.IndexOf("G"));
@@ -277,6 +287,7 @@ static class Program
         }
         Check($"hearts glide: no key changes by more than {jump} of 255 between frames", jump < 35);
         NewEffects();
+        LightAndTyping();
         Sheet();
         // The order measured in the video, at a key on the axis: white, red, green, red, green, red
         var wave = new ChristmasWave();
@@ -293,6 +304,155 @@ static class Program
     }
 
     /// <summary>One row per effect, eight moments 0.3 s apart.</summary>
+    static void LightAndTyping()
+    {
+        var keys = new Rgb[Keys.Count];
+        double Light(Rgb c) => c.R + c.G + c.B;
+        int K(string id) => Keys.IndexOf(id);
+        Rgb At(string id) => keys[K(id)];
+        void Play(KeyEffect e, double from, double to) { for (int f = (int)Math.Ceiling(from * 60); f <= (int)Math.Floor(to * 60); f++) e.Render(f / 60.0, keys); } // never back in time
+        void Type(KeyEffect e, double at, string id) { ((IKeyReactive)e).KeyPressed(K(id)); e.Render(at, keys); }
+
+        var eclipse = new Eclipse();
+        eclipse.Render(2, keys);
+        Check($"Eclipse: at first only a ring is left (middle H {At("H")}, ring 7 {At("7")}, corner {At("PgDn")})", Light(At("H")) < 120 && keys.Count(c => Light(c) > 450) is >= 6 and <= 16 && Light(At("PgDn")) < 80);
+        eclipse.Render(16, keys);
+        Check("later the whole sun is out in a blue sky", At("H") == eclipse.Colors[0] && At("PgDn").B > 130 && At("PgDn").R < 30);
+
+        var neon = new BrokenNeon();
+        int dark = 0, frames = 60 * 60;
+        for (int f = 0; f < frames; f++)
+        {
+            neon.Render(f / 60.0, keys);
+            if (Light(At("Esc")) < 180 || Light(At("End")) < 180 || keys.Where((c, i) => Keys.All[i].Y is > 1 and < 5).Count(c => c.G > 150 && c.R < 60) < 9) dark++;
+        }
+        Check($"Broken neon: mostly lit, with faults now and then ({100.0 * dark / frames:0}% of the time)", dark > frames * .03 && dark < frames * .4);
+
+        var disco = new DiscoBall();
+        var reached = new bool[Keys.Count];
+        for (int f = 0; f < 60 * 30; f++) { disco.Render(f / 60.0, keys); for (int i = 0; i < keys.Length; i++) reached[i] |= Light(keys[i]) > 150; }
+        Check($"Disco ball: in 30 s the spots pass over {reached.Count(x => x)} of {Keys.Count} keys", reached.Count(x => x) >= 76);
+
+        int Jump(KeyEffect e, double seconds)
+        {
+            int most = 0;
+            e.Render(0, keys);
+            for (int f = 1; f < seconds * 60; f++)
+            {
+                var was = keys.ToArray();
+                e.Render(f / 60.0, keys);
+                for (int i = 0; i < keys.Length; i++) most = Math.Max(most, Math.Abs(keys[i].R - was[i].R) + Math.Abs(keys[i].G - was[i].G) + Math.Abs(keys[i].B - was[i].B));
+            }
+            return most;
+        }
+        int calm = Jump(new Candle(), 60);
+        Check($"Candle: very quiet, no key changes by more than {calm} of 765 in a frame; bright in the middle only", calm < 25 && Light(At("H")) > 250 && Light(At("Esc")) < 40 && Light(At("PgDn")) < 40);
+        Jump(new Fireplace(), 1);
+        double Row(double y) => Enumerable.Range(0, Keys.Count).Where(i => Keys.All[i].Y == y).Average(i => Light(keys[i]));
+        Check($"Fireplace: embers glow at the bottom ({Row(5.25):0}) and the top stays dark ({Row(0):0})", Row(5.25) > 150 && Row(0) < 40);
+        var fire = new Fireplace();
+        int sparks = 0;
+        for (int f = 0; f < 60 * 60; f++) { fire.Render(f / 60.0, keys); if (Enumerable.Range(0, Keys.Count).Any(i => Keys.All[i].Y < 2.5 && Light(keys[i]) > 250)) sparks++; }
+        Check($"Fireplace: sparks are rare (seen above the embers {sparks / 36.0:0}% of the time)", sparks is > 100 and < 1800);
+
+        var domino = new Dominoes();
+        Check("Dominoes: the line passes every key once", Dominoes.Line.Order().SequenceEqual(Enumerable.Range(0, Keys.Count)));
+        domino.Render(0, keys);
+        Type(domino, .01, "G");
+        Play(domino, .02, .2);
+        Check("Dominoes: the neighbors fall first, on both sides", At("F") != domino.Colors[0] && At("H") != domino.Colors[0] && At("Esc") == domino.Colors[0] && At("Space") == domino.Colors[0]);
+        bool esc = false, right = false;
+        for (int f = 12; f < 180; f++) { domino.Render(f / 60.0, keys); esc |= At("Esc") != domino.Colors[0]; right |= At("Right") != domino.Colors[0]; }
+        Play(domino, 3, 6);
+        Check("Dominoes: the whole keyboard falls, then stands up again", esc && right && keys.All(c => c == domino.Colors[0]));
+
+        var bubbles = new SoapBubbles();
+        bubbles.Render(0, keys);
+        Type(bubbles, .01, "G");
+        Play(bubbles, .02, .2);
+        int small = keys.Count(c => Light(c) > 150);
+        Play(bubbles, .2, 1.3);
+        int big = keys.Count(c => Light(c) > 150);
+        Play(bubbles, 1.3, 3);
+        Check($"Soap bubbles: one grows ({small} -> {big} keys) and bursts", big > small && small > 0 && keys.All(c => c == bubbles.Colors[0]));
+
+        var magnet = new Magnet();
+        magnet.Render(0, keys);
+        var rest = keys.ToArray();
+        double Around() => Enumerable.Range(0, Keys.Count).Where(i => Math.Abs(Keys.All[i].CenterX - Keys.All[K("H")].CenterX) < 2 && Math.Abs(Keys.All[i].CenterY - Keys.All[K("H")].CenterY) < 1.5).Average(i => Light(keys[i]));
+        double loose = Around();
+        Type(magnet, .01, "H");
+        Play(magnet, .02, .8);
+        double close = Around();
+        Play(magnet, .8, 8);
+        Check($"Magnet: lights gather around the key ({loose:0} -> {close:0}) and go back", close > loose * 1.4 && keys.Zip(rest).All(z => Math.Abs(Light(z.First) - Light(z.Second)) < 12));
+
+        var day = new DateTime(2026, 12, 22, 23, 50, 0);
+        var map = new TodaysMap { Now = () => day };
+        map.Render(0, keys);
+        for (int n = 0; n < 9; n++) map.KeyPressed(K("E"));
+        map.KeyPressed(K("Q"));
+        Play(map, .1, 4);
+        Check($"Today's map: the key used most is the hottest (E {At("E")}, Q {At("Q")}, unused Z {At("Z")})", Light(At("E")) > Light(At("Q")) + 100 && Light(At("Q")) > Light(At("Z")) + 60 && At("Z") == map.Colors[3]);
+        map.Render(0, keys); // another effect was chosen in between
+        Play(map, 0, 4);
+        Check("Today's map: choosing it again keeps the counts", Light(At("E")) > Light(At("Z")) + 200);
+        day = day.AddHours(1);
+        Play(map, 4, 10);
+        Check("Today's map: a new day starts from nothing", keys.All(c => Math.Abs(Light(c) - Light(map.Colors[3])) < 4));
+
+        var vowels = new Vowels();
+        vowels.Render(0, keys);
+        Type(vowels, .01, "A");
+        Type(vowels, .02, "P");
+        Type(vowels, .03, "5");
+        Check($"Vowels and consonants: A {At("A")}, P {At("P")} and 5 {At("5")} have their own colors", At("A").R > 200 && At("A").B < 40 && At("P").B > 200 && At("P").R < 40 && Math.Abs(At("5").R - At("5").B) < 40 && At("5").R > 100);
+
+        var eraser = new Eraser();
+        eraser.Render(0, keys);
+        double t = .01;
+        foreach (var id in new[] { "S", "A", "L" }) { Type(eraser, t, id); t += .1; }
+        Play(eraser, t, t += 1.5);
+        Check("Eraser: typed keys stay lit", Light(At("S")) > 150 && Light(At("A")) > 150 && Light(At("L")) > 150);
+        Type(eraser, t += .01, "Backspace");
+        Play(eraser, t, t += 2);
+        bool last = Light(At("L")) < 40 && Light(At("A")) > 150;
+        Type(eraser, t += .01, "Backspace");
+        Play(eraser, t, t += 2);
+        Check("Eraser: Backspace puts out the last one, then the one before", last && Light(At("A")) < 40 && Light(At("S")) > 150);
+
+        var blast = new ExplosiveEnter();
+        blast.Render(0, keys);
+        Type(blast, .01, "D");
+        Play(blast, .02, .5);
+        bool quiet = Light(At("Esc")) < 40 && Light(At("J")) < 40;
+        Type(blast, .51, "Enter");
+        var swept = new bool[Keys.Count];
+        bool order = false;
+        for (int f = 31; f < 150; f++)
+        {
+            blast.Render(f / 60.0, keys);
+            for (int i = 0; i < keys.Length; i++) swept[i] |= Light(keys[i]) > 250;
+            order |= swept[K("P")] && !swept[K("Q")];
+        }
+        Check($"Explosive Enter: other keys stay small, Enter sweeps {swept.Count(x => x)} of {Keys.Count} keys, starting near it", quiet && order && swept.All(x => x));
+
+        var word = new WordTrail();
+        word.Render(0, keys);
+        Type(word, .01, "Q");
+        Type(word, .1, "P");
+        Play(word, .1, 1);
+        Check("Word trail: a line joins the letters", new[] { "Q", "T", "Y", "P" }.All(id => Light(At(id)) > 250) && Light(At("G")) < 60 && At("Q") == word.Colors[0]);
+        Type(word, 1.01, "Backspace");
+        Play(word, 1.02, 2);
+        Check("Word trail: Backspace takes back a letter", Light(At("Q")) > 250 && Light(At("Y")) < 40);
+        Type(word, 2.01, "P");
+        Play(word, 2.02, 2.5);
+        Type(word, 2.51, "Space");
+        Play(word, 2.52, 5);
+        Check("Word trail: Space wipes it away", keys.All(c => Light(c) < Light(word.Colors[2]) + 6));
+    }
+
     static void NewEffects()
     {
         var keys = new Rgb[Keys.Count];
@@ -504,6 +664,7 @@ static class Program
         city.Text = "Nowhere";
         ((Button)w.FindName("FindCityButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(.3);
+        Pump(1.2); // the status line is refreshed every second and must not wipe it away
         Check($"a city that does not exist is said so ({status.Text})", status.Text.StartsWith("No city called") && WeatherSource.Shared.Place == null);
 
         city.Text = "Chisinau";
@@ -1202,7 +1363,7 @@ static class Program
         Language(w, "Romanian");
         var romanian = Texts(w).Concat(Texts(panel)).ToList();
         var same = romanian.Where(t => t.Any(char.IsLetter) && t.Length > 1 && english.Contains(t)).Distinct().ToList();
-        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "English" or "Română" || t.StartsWith("Chișinău"))); // the city found for Weather is a name, not text
+        Check("the same in both languages: " + string.Join(", ", same), same.All(t => t is "PrismKeys" or "Love" or "Magnet" or "English" or "Română" || t.StartsWith("Chișinău"))); // the city found for Weather is a name, not text
         Check("the chosen effect stays", effects.SelectedItem == picked && ((TextBlock)w.FindName("EffectTitle")).Text == "Urme de taste");
         Shot(w, "main-ro");
         Go(w, "Effects");
