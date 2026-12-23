@@ -114,8 +114,7 @@ public static class KeyShapes
     /// <param name="has">The keys the keyboard says it has; null: draw the shape with its usual keys.</param>
     public static KeyLayout Build(KeyShape shape, bool iso = false, IReadOnlySet<string>? has = null, string? name = null)
     {
-        var keys = new List<LedKey>();
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var places = new List<(string[] Ids, double X, double Y, double W, double H)>();
         double width = 0, height = 0;
         foreach (var row in shape.Rows.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
@@ -126,12 +125,21 @@ public static class KeyShapes
                 if (word[0] == '~') { x += Number(word[1..]); continue; }
                 var parts = word.Split(':');
                 double w = parts.Length > 1 ? Number(parts[1]) : 1, h = parts.Length > 2 ? Number(parts[2]) : 1;
-                var id = parts[0].Split('|').FirstOrDefault(k => !used.Contains(k) && (has == null || has.Contains(k)));
-                if (id != null && used.Add(id)) keys.Add(new(id, KeyInfo.Of(id).Label, KeyInfo.Of(id).Vk, x, y, w, h));
+                places.Add((parts[0].Split('|').Where(k => has == null || has.Contains(k)).ToArray(), x, y, w, h));
                 x += w;
                 (width, height) = (Math.Max(width, x), Math.Max(height, y + h));
             }
         }
+        // every place takes the first of its keys that is free; when none is, an earlier place makes room if it can take another
+        var taken = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        bool Fill(int place, HashSet<string> tried)
+        {
+            foreach (var id in places[place].Ids) if (!taken.ContainsKey(id) && tried.Add(id)) { taken[id] = place; return true; }
+            foreach (var id in places[place].Ids) if (tried.Add(id) && Fill(taken[id], tried)) { taken[id] = place; return true; }
+            return false;
+        }
+        for (int i = 0; i < places.Count; i++) Fill(i, new(StringComparer.OrdinalIgnoreCase));
+        var keys = taken.OrderBy(t => t.Value).Select(t => new LedKey(t.Key, KeyInfo.Of(t.Key).Label, KeyInfo.Of(t.Key).Vk, places[t.Value].X, places[t.Value].Y, places[t.Value].W, places[t.Value].H)).ToList();
         if (iso) MakeIso(keys);
         return new(name ?? shape.Name, keys, width, height, shape.Knob) { Shape = shape.Id };
     }
@@ -169,6 +177,7 @@ public static class KeyShapes
             catch (ArgumentException) { continue; } // none of its keys
             int places = shape.Rows.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries).Count(w => w[0] is not ('@' or '~')) + (iso ? 1 : 0);
             double f = made.All.Length / (double)(places + has.Count - made.All.Length); // places both have, of all either has
+            if (shape.Id == "tkl" && LinkLayout.ShapeOf(name) == "tkl") f = Math.Min(1, f + .08); // some have no keys above Insert, and are still wide
             if (f > fit + 1e-9) (best, fit) = (made, f);
         }
         return best;

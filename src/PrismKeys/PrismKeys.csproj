@@ -23,4 +23,7 @@
     <Resource Include="app.ico" />
     <InternalsVisibleTo Include="PrismKeys.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Keyboards.txt" LogicalName="PrismKeys.Keyboards.txt" />
+  </ItemGroup>
 </Project>

@@ -12,6 +12,13 @@ public sealed class OpenRgbLink : IKeyboardLink
     const int Version = 4, KeyboardType = 5, LongestAnswer = 16 << 20;
     internal static int Port = 6742;
 
+    /// <summary>OpenRGB's mark for modes the keyboard writes to its own memory. That memory lasts for some tens of thousands of
+    /// writes: an animation would use it up within the hour, so such keyboards are left out.</summary>
+    const int SavesByItself = 1 << 9;
+
+    /// <summary>The ones that do it without being marked.</summary>
+    static readonly string[] WritesToMemory = { "Epomaker", "Akko", "Attack Shark", "Royuan", "Keychron Gaming Keyboard", "GK68HE" };
+
     readonly TcpClient client;
     readonly NetworkStream stream;
     int device;
@@ -19,7 +26,7 @@ public sealed class OpenRgbLink : IKeyboardLink
     public LinkLed[] Leds { get; private set; } = Array.Empty<LinkLed>();
     public KeyLayout Layout { get; private set; } = null!;
 
-    internal sealed record Controller(int Index, int Type, string Name, string Serial, string[] Lights, (int Column, int Row)?[] Places)
+    internal sealed record Controller(int Index, int Type, string Name, string Serial, string[] Lights, (int Column, int Row)?[] Places, bool Wears = false)
     {
         public string Key => $"openrgb:{Name}:{Serial}";
         public bool IsKeyboard => Type == KeyboardType || Lights.Count(l => KeyOf(l) != null) >= 8;
@@ -34,7 +41,7 @@ public sealed class OpenRgbLink : IKeyboardLink
         List<Controller> all;
         using (var link = new OpenRgbLink()) all = link.Controllers();
         var seen = new Dictionary<string, int>();
-        foreach (var c in all.Where(c => c.IsKeyboard && c.Lights.Length > 0))
+        foreach (var c in all.Where(c => c is { IsKeyboard: true, Wears: false } && c.Lights.Length > 0))
         {
             int n = seen[c.Key] = seen.GetValueOrDefault(c.Key) + 1;
             yield return new(n > 1 ? c.Key + "#" + n : c.Key, c.Name, "OpenRGB", () => Open(c.Key, n));
@@ -46,7 +53,7 @@ public sealed class OpenRgbLink : IKeyboardLink
         var link = new OpenRgbLink();
         try
         {
-            if (link.Controllers().Where(c => c.IsKeyboard && c.Key == key).Skip(which - 1).FirstOrDefault() is not { } c) { link.Dispose(); return null; }
+            if (link.Controllers().Where(c => c is { IsKeyboard: true, Wears: false } && c.Key == key).Skip(which - 1).FirstOrDefault() is not { } c) { link.Dispose(); return null; }
             link.Take(c);
             return link;
         }
@@ -125,10 +132,13 @@ public sealed class OpenRgbLink : IKeyboardLink
             Text(); // where it is plugged in
             int modes = Short();
             Int();
+            var saves = new Dictionary<string, bool>();
             for (int m = 0; m < modes; m++)
             {
-                Text();
-                at += 4 * (version >= 3 ? 12 : 9);
+                var mode = Text();
+                Int();
+                saves[mode] = (Int() & SavesByItself) != 0;
+                at += 4 * (version >= 3 ? 10 : 7);
                 int colors = Short();
                 at += colors * 4;
             }
@@ -158,7 +168,8 @@ public sealed class OpenRgbLink : IKeyboardLink
             foreach (var (from, _, width, cells) in maps)
                 for (int c = 0; c < cells.Length; c++)
                     if (cells[c] >= 0 && from + cells[c] < places.Length) places[from + cells[c]] ??= (c % width, c / width); // -1: no light there
-            return new(index, type, name, serial, names, places);
+            var used = new[] { "Direct", "Custom", "Static" }.FirstOrDefault(saves.ContainsKey); // the one OpenRGB picks for programs
+            return new(index, type, name, serial, names, places, used != null && saves[used] || Array.Exists(WritesToMemory, w => name.Contains(w, StringComparison.OrdinalIgnoreCase)));
         }
         catch (Exception e) when (e is ArgumentException or IndexOutOfRangeException or OverflowException) { throw new InvalidDataException("OpenRGB sent something unexpected", e); }
     }

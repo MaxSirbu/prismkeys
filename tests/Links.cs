@@ -26,6 +26,7 @@ static partial class Program
         Hid.Open = (info, waits) => fakes.TryGetValue(info, out var f) ? f.Open(waits) : null;
         Hid.Fields = (info, page) => fakes.TryGetValue(info, out var f) ? f.Fields : Array.Empty<HidField>();
         AulaLink.VendorRunning = () => false;
+        UsbLink.Running = _ => false;
         OpenRgbLink.Port = ChromaLink.Port = 1; // nothing listens there
         SteelSeriesLink.Address = Path.Combine(output, "none.json");
         LogitechLink.Load = () => null;
@@ -43,7 +44,10 @@ static partial class Program
 
         public virtual void SetFeature(byte[] report) => Broke($"{Info.Name}: a feature report");
         public virtual void GetFeature(byte[] report) => Broke($"{Info.Name}: asked for a feature report");
-        public virtual byte[] Answer(byte[] report) { Broke($"{Info.Name}: an output report"); return report; }
+        /// <summary>Reports that come after the answers, or without a question.</summary>
+        public readonly ConcurrentQueue<byte[]> Later = new();
+        /// <returns>What it says back at once, or null.</returns>
+        public virtual byte[]? Answer(byte[] report) { Broke($"{Info.Name}: an output report"); return report; }
 
         public IHidPort Open(bool waits) { if (Gone) throw new Win32Exception(1167); Interlocked.Increment(ref Opened); return new FakePort(this, waits); }
         public void Plug() { Gone = false; fakes[Info] = this; }
@@ -56,8 +60,8 @@ static partial class Program
             void Fits(byte[] report, int length) { if (report.Length != length) Broke($"{keyboard.Info.Name}: {report.Length} bytes instead of {length}"); }
             public void SetFeature(byte[] report) { Here(); Fits(report, keyboard.Info.FeatureLength); lock (keyboard) keyboard.SetFeature(report); }
             public void GetFeature(byte[] report) { Here(); Fits(report, keyboard.Info.FeatureLength); lock (keyboard) keyboard.GetFeature(report); }
-            public void Write(byte[] report) { Here(); Fits(report, keyboard.Info.OutputLength); if (!waits) Broke("written without waiting"); lock (keyboard) answers.Enqueue(keyboard.Answer(report)); }
-            public byte[]? Read(int milliseconds) { Here(); return answers.TryDequeue(out var a) ? a : null; }
+            public void Write(byte[] report) { Here(); Fits(report, keyboard.Info.OutputLength); if (!waits) Broke("written without waiting"); lock (keyboard) if (keyboard.Answer(report) is { } a) answers.Enqueue(a); }
+            public byte[]? Read(int milliseconds) { Here(); return answers.TryDequeue(out var a) || keyboard.Later.TryDequeue(out a) ? a : null; }
             public void Dispose() => Interlocked.Decrement(ref keyboard.Opened);
         }
     }
@@ -198,7 +202,7 @@ static partial class Program
     /// <summary>OpenRGB's server with a few devices in it.</summary>
     sealed class FakeOpenRgb : IDisposable
     {
-        public sealed record Device(string Name, int Type, string[] Lights, int[,]? Map);
+        public sealed record Device(string Name, int Type, string[] Lights, int[,]? Map, int Flags = 1);
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly Device[] devices;
         readonly int version;
@@ -266,7 +270,7 @@ static partial class Program
             foreach (var mode in new[] { "Direct", "Wave" })
             {
                 Text(mode);
-                for (int i = 0; i < (version >= 3 ? 12 : 9); i++) w.Write(i);
+                for (int i = 0; i < (version >= 3 ? 12 : 9); i++) w.Write(i == 1 ? d.Flags : i);
                 w.Write((ushort)2); w.Write(255); w.Write(65280);
             }
             w.Write((ushort)1);
@@ -369,6 +373,7 @@ static partial class Program
         VialKeyboards();
         OpenRgb();
         Makers();
+        OverTheCable();
         KeyCodes();
         PlayingOnThem();
         Check($"no link sent anything its keyboard does not understand {string.Join("; ", broken.Distinct().Take(6))}", broken.Count == 0);
@@ -586,6 +591,8 @@ static partial class Program
             try { OpenRgbLink.Read(0, good[..cut], 4); refused = false; }
             catch (InvalidDataException) { }
         Check("a description that is cut short is refused, not crashed on", refused);
+        using (var server = new FakeOpenRgb(4, Listed("Saves by itself", launch) with { Flags = 1 << 9 | 1 }, Listed("Epomaker TH80 Pro", launch), Listed("Fine", launch)))
+            Check("keyboards that would write every picture to their memory are left out", KeyboardSearch.Find().Select(k => k.Name).SequenceEqual(new[] { "Fine" }));
         Check("without OpenRGB nothing is tried", OpenRgbLink.Port == 1 && KeyboardSearch.Find().Count == 0);
     }
 

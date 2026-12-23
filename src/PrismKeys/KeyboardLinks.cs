@@ -22,7 +22,8 @@ public interface IKeyboardLink : IDisposable
 /// <param name="Key">Stays the same between runs, to remember the user's choice.</param>
 /// <param name="Via">What the lights go through, for the list in the settings.</param>
 /// <param name="Open">Returns null if the keyboard does not answer after all.</param>
-public sealed record FoundKeyboard(string Key, string Name, string Via, Func<IKeyboardLink?> Open);
+/// <param name="Certain">False when another kind of keyboard could look the same: then it is only used if the user picks it.</param>
+public sealed record FoundKeyboard(string Key, string Name, string Via, Func<IKeyboardLink?> Open, bool Certain = true);
 
 public sealed record Connection(FoundKeyboard Found, IKeyboardLink Link);
 
@@ -33,7 +34,7 @@ public static class KeyboardSearch
 
     /// <summary>In the order they are tried. The checks put their own here.</summary>
     internal static Func<IEnumerable<FoundKeyboard>>[] Providers =
-        { AulaLink.Find, LampArrayLink.Find, VialLink.Find, OpenRgbLink.Find, ChromaLink.Find, SteelSeriesLink.Find, LogitechLink.Find };
+        { AulaLink.Find, LampArrayLink.Find, VialLink.Find, UsbLink.Find, LogitechUsb.Find, OpenRgbLink.Find, ChromaLink.Find, SteelSeriesLink.Find, LogitechLink.Find };
 
     static readonly Dictionary<string, FoundKeyboard> inUse = new(); // by key: these are not asked again who they are
 
@@ -65,7 +66,7 @@ public static class KeyboardSearch
         foreach (var provider in Providers)
             foreach (var found in Ask(provider))
             {
-                if (choice != Automatic && found.Key != choice) continue;
+                if (choice == Automatic ? !found.Certain : found.Key != choice) continue;
                 try
                 {
                     if (found.Open() is not { } opened) continue;
@@ -237,7 +238,7 @@ public static class LinkLayout
     public static string ShapeOf(string model)
     {
         bool Has(params string[] words) => words.Any(w => model.Contains(w, StringComparison.OrdinalIgnoreCase));
-        return Has("TKL", "Tenkeyless", "G410", "G413 SE TKL", "G PRO", "PRO Gaming Keyboard", "PRO X", "G515") ? "tkl"
+        return Has("TKL", "Tenkeyless", "G410", "G413 SE TKL", "G PRO", "PRO Gaming Keyboard", "PRO X", "G515", "80HE") ? "tkl"
             : Has("Mini", "60%", " 60") ? "60"
             : Has("65%", " 65") ? "65"
             : Has("75%", " 75") ? "75x"

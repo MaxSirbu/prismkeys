@@ -146,6 +146,11 @@ sealed class HidPort : IHidPort
     public static HidPort? TryOpen(HidInfo info, bool waits)
     {
         var h = Hid.CreateFile(info.Path, 0xC0000000, 3, 0, 3, waits ? 0x40000000u : 0, 0);
+        if (h.IsInvalid && !waits)
+        {
+            h.Dispose();
+            h = Hid.CreateFile(info.Path, 0, 3, 0, 3, 0, 0); // Windows keeps reading and writing keyboards and mice to itself, but lets feature reports through
+        }
         if (!h.IsInvalid) return new(h, info, waits);
         h.Dispose();
         return null;

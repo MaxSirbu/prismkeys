@@ -185,8 +185,10 @@ public partial class MainWindow : Window
         finally { searching = false; }
         if (finished) return;
         ShowKeyboard();
-        if (foundKeyboards.Count == 0) KeyboardNote.Text = Lang.T("Found none. Plug the keyboard in with its cable; for other makers, open their program or OpenRGB first.",
-            "Nu am găsit niciuna. Conectează tastatura prin cablu; pentru alte mărci, deschide întâi programul lor sau OpenRGB.");
+        if (UsbLink.InTheWay(KeyboardSearch.Automatic) is { } program) KeyboardNote.Text = Lang.T($"{program} is using a keyboard. Close it completely, including next to the clock, then search again.",
+            $"{program} folosește o tastatură. Închide-l complet, inclusiv din zona de lângă ceas, apoi caută din nou.");
+        else if (foundKeyboards.Count == 0) KeyboardNote.Text = Lang.T("Found none. Plug the keyboard in with its cable. If PrismKeys does not know it, it may still work through OpenRGB, opened first.",
+            "Nu am găsit niciuna. Conectează tastatura prin cablu. Dacă PrismKeys nu o cunoaște, poate merge prin OpenRGB, deschis înainte.");
     }
 
     void KeyboardPicked(object s, SelectionChangedEventArgs e)
@@ -1329,7 +1331,8 @@ public partial class MainWindow : Window
         LiveButton.Foreground = (Brush)FindResource(live ? "Text" : "OnAccent");
         var (text, color) = !live ? (Lang.T("On screen only", "Doar pe ecran"), new Rgb(0x7C, 0x80, 0x87))
             : player.Link == LinkState.Sending ? (player.Connected is { } on ? Lang.T("Running on ", "Rulează pe ") + on.Found.Name : Lang.T("Running on the keyboard", "Rulează pe tastatură"), new Rgb(0x5B, 0xD1, 0x6E))
-            : (Lang.T("Looking for the keyboard…", "Caut tastatura…"), new Rgb(0xF2, 0xB7, 0x2F));
+            : (UsbLink.InTheWay(settings.Keyboard) is { } program ? Lang.T($"Close {program} to play on the keyboard", $"Închide {program} ca să ruleze pe tastatură")
+                : Lang.T("Looking for the keyboard…", "Caut tastatura…"), new Rgb(0xF2, 0xB7, 0x2F));
         StatusText.Text = notice != null && DateTime.Now < noticeUntil ? notice : text;
         if (WeatherRow.IsVisible) ShowWeather(); // the weather arrives in the background
         StatusText.ToolTip = StatusText.Text;
