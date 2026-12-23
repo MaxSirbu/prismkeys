@@ -30,7 +30,7 @@ static partial class Program
             {
                 "razer" => new FakeRazer(), "corsair" => new FakeCorsair(), "corsair2" => new FakeNewCorsair(), "steelseries" => new FakeApex(), "steelm" => new FakeM750(), "steelzones" => new FakeApex3(),
                 "hyperx4" => new FakeHyperX(), "hyperxcore" => new FakeHyperXCore(), "hyperx44" => new FakeOrigins2(), "hyperxfps" or "hyperxelite" => new FakeHyperXPlanes(), "asus" => new FakeAsus(), "wooting" => new FakeWooting(),
-                "ducky" => new FakeDucky(), "duckyone" => new FakeDuckyOne(), "skyloong" => new FakeSkyloong(), "valkyrie" => new FakeValkyrie(), "annepro" => new FakeAnnePro(), _ => throw new Exception(model.Driver),
+                "ducky" => new FakeDucky(), "duckyone" => new FakeDuckyOne(), "annepro" => new FakeAnnePro(), _ => throw new Exception(model.Driver),
             };
             (k.Model, k.Tall) = (model, tall);
             var (number, page, usage) = model.Channels[Math.Min(channel, model.Channels.Length - 1)];
@@ -423,49 +423,6 @@ static partial class Program
         }
     }
 
-    sealed class FakeSkyloong : FakeUsb
-    {
-        readonly byte[] data = new byte[528];
-        int got;
-        public override byte[] Answer(byte[] r)
-        {
-            ushort sum = (ushort)(r[7] | r[8] << 8), crc = 0xFFFF;
-            for (int i = 0; i < 65; i++) { crc ^= (ushort)((i is 7 or 8 ? 0 : r[i]) << 8); for (int b = 0; b < 8; b++) crc = (ushort)(crc >= 0x8000 ? crc * 2 ^ 0x1021 : crc * 2); }
-            if (r[0] != 0 || sum != crc) Bad("a bad sum", r);
-            (r[7], r[8]) = (0, 0);
-            if (Only(r, 0x0B, 5)) Taken = true;
-            else if (Only(r, 0x0B, 4)) Taken = false;
-            else if (Only(r, 0x0C)) { }
-            else if (Is(r, 1, 0x1A, 1) && (r[3] | r[4] << 8) == got && r[5] == 0 && r[6] == Math.Min(56, 528 - got)) { NeedsTaking(r); r.AsSpan(9, r[6]).CopyTo(data.AsSpan(got)); got += r[6]; }
-            else if (Only(r, 0x1A, 2) && got == 528)
-            {
-                for (int i = 0; i < 132; i++) if (data[i * 4 + 3] == 0xFF) Lit[i] = new(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-                got = 0;
-                Frames++;
-            }
-            else Bad("unknown command", r);
-            return Reply(65);
-        }
-    }
-
-    sealed class FakeValkyrie : FakeUsb
-    {
-        int step;
-        bool asked;
-        protected override (int, int, int) Lengths => (0, 0, 65);
-        public override bool GivesBack => false;
-        public override void SetFeature(byte[] r)
-        {
-            if (step == 0 && Only(r, 4, 0x20, 0, 0, 0, 0, 0, 0, 8)) asked = true;
-            else if (step is >= 1 and <= 7) { for (int i = 0; i < 16; i++) if (r[1 + i * 4] != 0) Lit[r[1 + i * 4]] = new(r[2 + i * 4], r[3 + i * 4], r[4 + i * 4]); }
-            else if (step == 8 && Empty(r, 0)) { }
-            else if (step == 9 && Only(r, 4, 2)) { asked = true; Frames++; }
-            else Bad("unknown command", r);
-            step = (step + 1) % 10;
-        }
-        public override void GetFeature(byte[] r) { if (!asked) Bad("read before asking", r); asked = false; }
-    }
-
     sealed class FakeAnnePro : FakeUsb
     {
         readonly List<byte> data = new();
@@ -596,7 +553,7 @@ static partial class Program
         Generations();
         LogitechCable();
         ProgramsInTheWay();
-        Uncertain();
+        TwoAlike();
     }
 
     static void EveryModel()
@@ -645,7 +602,7 @@ static partial class Program
                 }
         Console.WriteLine($"      shapes: {string.Join(", ", shapes.Select(s => $"{s.Key} ×{s.Value}"))}");
         foreach (var b in bare) Console.WriteLine("      " + b);
-        Check($"{UsbModel.All.Length} models of other makers, {n} kinds in all, get each key's colour straight over the cable and their own lights back {string.Join("; ", wrong.Distinct().Take(12))}", wrong.Count == 0 && n > 250);
+        Check($"{UsbModel.All.Length} models of other makers, {n} kinds in all, get each key's colour straight over the cable and their own lights back {string.Join("; ", wrong.Distinct().Take(12))}", wrong.Count == 0 && n > 250 && !UsbModel.All.Any(m => m.Name.Contains("Skyloong") || m.Name.Contains("Valkyrie")));
         Sheet(sheet, "usb-keyboards.png", () => { var keys = new Rgb[Keys.Count]; new RainbowWave().Render(1, keys); return keys; });
     }
 
@@ -752,14 +709,8 @@ static partial class Program
 
     static readonly Func<string[], bool> UsbLinkRunning = UsbLink.Running;
 
-    static void Uncertain()
+    static void TwoAlike()
     {
-        var keyboard = FakeUsb.Of(UsbModel.All.First(m => m.Driver == "valkyrie"), false);
-        keyboard.Plug();
-        var list = KeyboardSearch.Find();
-        Check("a keyboard whose number others use too is listed, but never used unasked", list.Count == 1 && KeyboardSearch.Connect(KeyboardSearch.Automatic) == null && keyboard.Opened == 0 && keyboard.Frames == 0);
-        keyboard.Unplug();
-
         // two of the same model, and a mouse of the same maker
         var model = UsbModel.All.First(m => m.Driver == "razer");
         FakeUsb one = FakeUsb.Of(model, false), two = FakeUsb.Of(model with { Name = model.Name + " " }, false);

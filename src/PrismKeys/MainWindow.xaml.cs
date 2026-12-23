@@ -134,6 +134,8 @@ public partial class MainWindow : Window
     void KeyboardAnswered(Connection c)
     {
         if (finished || player.Connected != c) return;
+        if (c.Found.Via == OpenRgbLink.Name && c.Found.Key != lastKeyboard)
+            Notify(Lang.T("This keyboard plays through OpenRGB. Please read the note about it in Settings.", "Tastatura asta merge prin OpenRGB. Citește nota despre ea din Setări."));
         (foundLayout, foundLeds, lastKeyboard) = (c.Link.Layout, c.Link.Leds, c.Found.Key);
         settings.LastKeyboard = Settings.SavedKeyboard.Of(c.Found.Key, foundLayout);
         if (!foundKeyboards.Exists(k => k.Key == c.Found.Key)) foundKeyboards.Add(c.Found);
@@ -173,6 +175,7 @@ public partial class MainWindow : Window
             : player.Connected is { } c ? Lang.T($"Playing on {c.Found.Name}, {Keys.Count} keys.", $"Rulează pe {c.Found.Name}, {Keys.Count} de taste.")
             : foundKeyboards.Count == 0 ? Lang.T("Press Search to list the keyboards that are connected now.", "Apasă Caută ca să vezi tastaturile conectate acum.")
             : Lang.T($"Drawn with {Keys.Count} keys.", $"Desenată cu {Keys.Count} de taste.");
+        if (!searching && (player.Connected is { } now ? now.Found.Via : foundKeyboards.Find(k => k.Key == settings.Keyboard)?.Via) == OpenRgbLink.Name) KeyboardNote.Text += "\n" + OpenRgbLink.Warning;
         loading = was;
     }
 

@@ -11,13 +11,17 @@ public sealed class OpenRgbLink : IKeyboardLink
 {
     const int Version = 4, KeyboardType = 5, LongestAnswer = 16 << 20;
     internal static int Port = 6742;
+    internal const string Name = "OpenRGB";
+
+    internal static string Warning => Lang.T("Through OpenRGB, PrismKeys cannot tell for certain that this keyboard does not save every color to its own memory, which wears out with use. Models known to do so are left out. If in doubt, do not leave animations on it.",
+        "Prin OpenRGB, PrismKeys nu poate ști sigur că tastatura nu salvează fiecare culoare în memoria ei, care se uzează. Modelele despre care se știe că fac asta sunt excluse. Dacă ai dubii, nu lăsa animații pe ea.");
 
     /// <summary>OpenRGB's mark for modes the keyboard writes to its own memory. That memory lasts for some tens of thousands of
     /// writes: an animation would use it up within the hour, so such keyboards are left out.</summary>
     const int SavesByItself = 1 << 9;
 
-    /// <summary>The ones that do it without being marked.</summary>
-    static readonly string[] WritesToMemory = { "Epomaker", "Akko", "Attack Shark", "Royuan", "Keychron Gaming Keyboard", "GK68HE" };
+    /// <summary>The ones that do it without being marked, and two (GK104 Pro, Valkyrie) of which nobody says clearly that they do not.</summary>
+    static readonly string[] WritesToMemory = { "Epomaker", "Akko", "Attack Shark", "Royuan", "Keychron Gaming Keyboard", "GK68HE", "GK104", "Valkyrie" };
 
     readonly TcpClient client;
     readonly NetworkStream stream;
@@ -44,7 +48,7 @@ public sealed class OpenRgbLink : IKeyboardLink
         foreach (var c in all.Where(c => c is { IsKeyboard: true, Wears: false } && c.Lights.Length > 0))
         {
             int n = seen[c.Key] = seen.GetValueOrDefault(c.Key) + 1;
-            yield return new(n > 1 ? c.Key + "#" + n : c.Key, c.Name, "OpenRGB", () => Open(c.Key, n));
+            yield return new(n > 1 ? c.Key + "#" + n : c.Key, c.Name, Name, () => Open(c.Key, n));
         }
     }
 

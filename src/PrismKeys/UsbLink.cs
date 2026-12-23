@@ -86,8 +86,7 @@ public abstract class UsbLink : IKeyboardLink
 
     /// <param name="Output">The shortest output and feature reports that hold the commands.</param>
     /// <param name="Programs">The maker's programs, which would write over the lights all the time.</param>
-    /// <param name="Certain">False when other makers use the same numbers, so only the user can tell.</param>
-    sealed record Kind(Func<UsbLink> Make, int Output, int Feature, string Maker, string[] Programs, bool Certain = true);
+    sealed record Kind(Func<UsbLink> Make, int Output, int Feature, string Maker, string[] Programs);
 
     static readonly string[] Synapse = { "RazerAppEngine", "Razer Synapse 3", "Razer Synapse", "RzSDKServer" }, Icue = { "iCUE" }, Armoury = { "LightingService", "ArmouryCrate" },
         Steel = { "SteelSeriesGG", "SteelSeriesEngine" }, Ngenuity = { "NGENUITY", "NGenuity2" }, None = Array.Empty<string>();
@@ -109,8 +108,6 @@ public abstract class UsbLink : IKeyboardLink
         ["wooting"] = new(() => new WootingUsb(), 129, 8, "Wootility", None),
         ["ducky"] = new(() => new DuckyUsb(), 65, 0, "Ducky", None),
         ["duckyone"] = new(() => new DuckyOneUsb(), 65, 0, "Ducky", None),
-        ["skyloong"] = new(() => new SkyloongUsb(), 65, 0, "Skyloong", None, Certain: false),
-        ["valkyrie"] = new(() => new ValkyrieUsb(), 0, 65, "Valkyrie", None, Certain: false),
         ["annepro"] = new(() => new AnneProUsb(), 64, 0, "ObinsKit", None),
     };
 
@@ -180,11 +177,11 @@ public abstract class UsbLink : IKeyboardLink
         var seen = new Dictionary<string, int>();
         foreach (var (model, kind, info) in Channels())
         {
-            var key = $"usb:{model.Vendor:X4}:{model.Product:X4}" + (kind.Certain ? "" : ":" + model.Channels[0].Interface);
+            var key = $"usb:{model.Vendor:X4}:{model.Product:X4}";
             int n = seen[key] = seen.GetValueOrDefault(key) + 1;
             if (n > 1) key += "#" + n;
             if (KeyboardSearch.InUse(key) || IsBusy(key, kind.Maker, kind.Programs)) continue;
-            yield return new(key, model.Name, "USB", () => Open(model, kind, info), kind.Certain);
+            yield return new(key, model.Name, "USB", () => Open(model, kind, info));
         }
     }
 

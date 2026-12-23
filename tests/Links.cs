@@ -591,7 +591,7 @@ static partial class Program
             try { OpenRgbLink.Read(0, good[..cut], 4); refused = false; }
             catch (InvalidDataException) { }
         Check("a description that is cut short is refused, not crashed on", refused);
-        using (var server = new FakeOpenRgb(4, Listed("Saves by itself", launch) with { Flags = 1 << 9 | 1 }, Listed("Epomaker TH80 Pro", launch), Listed("Fine", launch)))
+        using (var server = new FakeOpenRgb(4, Listed("Saves by itself", launch) with { Flags = 1 << 9 | 1 }, Listed("Epomaker TH80 Pro", launch), Listed("Skyloong GK104 Pro", launch), Listed("Valkyrie VK99 Pro", launch), Listed("Fine", launch)))
             Check("keyboards that would write every picture to their memory are left out", KeyboardSearch.Find().Select(k => k.Name).SequenceEqual(new[] { "Fine" }));
         Check("without OpenRGB nothing is tried", OpenRgbLink.Port == 1 && KeyboardSearch.Find().Count == 0);
     }
@@ -807,6 +807,18 @@ static partial class Program
         Wait(() => small.Opened == 0);
         small.Unplug();
         keyboards.SelectedIndex = 0;
+        Check("no word about OpenRGB for a keyboard that does not need it", !Named<TextBlock>("KeyboardNote").Text.Contains("OpenRGB"));
+        using (new FakeOpenRgb(4, Listed("Far one", KeyShapes.Build(KeyShapes.Find("full")!))))
+        {
+            lights.Live = true;
+            bool warned = Wait(() => lights.Connected?.Found.Via == OpenRgbLink.Name && Named<TextBlock>("KeyboardNote").Text.Contains(OpenRgbLink.Warning));
+            var said = (string?)typeof(MainWindow).GetField("notice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w);
+            Check($"one that plays through OpenRGB comes with a warning ({said})", warned && said?.Contains("OpenRGB") == true);
+            Pump(.3);
+            Shot(w, "settings-openrgb");
+            lights.Live = false;
+            Wait(() => lights.Connected == null);
+        }
         Call(w, "Finish");
         w.Close();
 

@@ -512,18 +512,6 @@ def others():
     for l in from_map(s.table["led_names"], s.table["matrix_map_us"]): a = [l if o[1] == l[1] and o[2] is None else o for o in a]
     model("duckyone", (0x04D9, 0x0245), [(1, 0xFF00, None)], "Ducky One RGB", "", lights("duckyone", [l for l in a if l[2] is not None]))
 
-    s = Source("Controllers/SkyloongController/RGBController_SkyloongGK104Pro.cpp")
-    k = Layout("ansi_qwerty", 15, [s.table["keyboard_offset_values"][0], []])
-    k.change([[0, 4, 12, 0, "Key: Right Shift", "", "KEYBOARD_OPCODE_REMOVE_SHIFT_LEFT"], [0, 4, 14, 0, "", "", "KEYBOARD_OPCODE_INSERT_SHIFT_RIGHT"],
-              [0, 5, 4, 114, "Key: Left Space", "", "KEYBOARD_OPCODE_SWAP_ONLY"], [0, 5, 8, 118, "Key: Right Space", "", "KEYBOARD_OPCODE_SWAP_ONLY"]])
-    model("skyloong", (0x1EA7, 0x0907), [(1, None, None)], "Skyloong GK104 Pro", "", lights("gk104", [(n, v, c, r) for r, c, v, n in k.keys]))
-
-    folder = "Controllers/ValkyrieKeyboardController/"
-    s, w = Source(folder + "RGBController_ValkyrieKeyboard.cpp"), Source(folder + "ValkyrieKeyboardController.h")
-    for mi, name, names, cells, keys in ((3, "Valkyrie VK99 Pro", "led_names", "matrix_map", "key_code_99"), (2, "Valkyrie VK99", "normal_led_names", "normal_matrix_map", "key_code_103")):
-        codes = w.table[keys]
-        model("valkyrie", (0x05AC, 0x024F), [(mi, 0xFF13, 1)], name, "", lights("valkyrie", from_map(s.table[names], s.table[cells], lambda i: codes[i])))
-
     s = Source("Controllers/AnnePro2Controller/RGBController_AnnePro2.cpp")
     real, at = [], 0
     for i in range(61):

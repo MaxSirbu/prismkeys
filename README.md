@@ -20,13 +20,12 @@ Custom per-key RGB animations and key-reactive effects for your keyboard, on Win
 | **HyperX** Alloy Elite, Elite 2, FPS RGB, Origins, Origins Core, 60, 65; Origins 2 65 | USB, with NGENUITY closed | Made from documentation |
 | **Wooting** One, Two, 60HE, 80HE, UwU RGB | USB, nothing else needed | Made from documentation |
 | **Ducky** One RGB, One 2 RGB, Shine 7; **Anne Pro 2** | USB, nothing else needed | Made from documentation |
-| **Skyloong** GK104 Pro; **Valkyrie** VK99, VK99 Pro | USB; pick it yourself in Settings, since other keyboards use the same USB number | Made from documentation |
-| Other keyboards that [OpenRGB](https://openrgb.org) lists | OpenRGB, open and with its SDK server started | Made from documentation |
+| Other keyboards that [OpenRGB](https://openrgb.org) lists | OpenRGB, open and with its SDK server started. PrismKeys cannot tell for certain that such a keyboard does not save every color to its own memory, and says so when it plays | Made from documentation |
 | Any keyboard over 2.4 GHz or Bluetooth | | Not supported |
 
 The exact models are in [Keyboards.txt](src/PrismKeys/Keyboards.txt); those of Logitech are in [LogitechUsb.cs](src/PrismKeys/LogitechUsb.cs). None of them needs the maker's program. If Razer Synapse, SteelSeries GG or Logitech G HUB is open, PrismKeys goes through it instead, so that the two do not fight.
 
-**Akko, Epomaker, Attack Shark and Keychron** do not work with their original firmware, and neither does the Skyloong GK68HE Pro. The only known commands for their lights write every change to the keyboard's own memory, which an animation would wear out within hours. PrismKeys leaves these out on purpose, through OpenRGB too. They do work if they have Vial firmware or Windows Dynamic Lighting.
+**Akko, Epomaker, Attack Shark and Keychron** do not work with their original firmware, and neither does the Skyloong GK68HE Pro. The only known commands for their lights write every change to the keyboard's own memory, which an animation would wear out within hours. PrismKeys leaves these out on purpose, through OpenRGB too. The Skyloong GK104 Pro and the Valkyrie VK99 are left out as well: it is not clear whether they save what they are sent. All of these do work if they have Vial firmware or Windows Dynamic Lighting.
 
 "Made from documentation" means it was checked only against simulated keyboards that follow the maker's or the project's description. If yours does not work, or its keys are in the wrong place, please [open an issue](https://github.com/MaxSirbu/prismkeys/issues) with its exact name.
 
