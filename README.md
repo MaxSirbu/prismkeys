@@ -12,11 +12,21 @@ Custom per-key RGB animations and key-reactive effects for your keyboard, on Win
 | Aula F75 KR, F87 Pro, F99; Leobog Hi75C Pro; Redragon K686 Eisa Pro; Kreo Swarm (same USB number) | Their cable | Made from documentation |
 | Any keyboard with Windows Dynamic Lighting | USB, nothing else needed | Made from documentation |
 | Keyboards with Vial firmware and per-key lights | USB, nothing else needed | Made from documentation |
-| Keyboards that [OpenRGB](https://openrgb.org) lists, among them models from Akko, Epomaker, Attack Shark, Skyloong, Valkyrie, Anne Pro, Ducky, Keychron, Corsair, HyperX, Asus and Wooting | OpenRGB, open and with its SDK server started | Made from documentation |
-| Razer | Razer Synapse with Chroma Connect | Made from documentation |
-| SteelSeries Apex, per-key models | SteelSeries GG | Made from documentation |
-| Logitech G, per-key models | Logitech G HUB | Made from documentation |
-| Aula over 2.4 GHz or Bluetooth | | Not supported |
+| **Razer** BlackWidow, Huntsman, DeathStalker, Ornata, Cynosa | USB, nothing else needed | Made from documentation |
+| **SteelSeries** Apex 3, 5, 7, 9, Pro and M750 | USB, nothing else needed | Made from documentation |
+| **Logitech** G213, G410, G512, G513, G515, G810, G813, G815, G910, G915, G PRO, PRO X Rapid | USB, nothing else needed | Made from documentation |
+| **Corsair** K55 RGB Pro, K57, K60, K65, K68, K70, K95, K100, Strafe RGB | USB, with iCUE closed | Made from documentation |
+| **Asus** ROG Azoth, Claymore, Falchion, Strix Flare and Scope; TUF K1, K3, K5, K7 | USB, with Armoury Crate closed | Made from documentation |
+| **HyperX** Alloy Elite, Elite 2, FPS RGB, Origins, Origins Core, 60, 65; Origins 2 65 | USB, with NGENUITY closed | Made from documentation |
+| **Wooting** One, Two, 60HE, 80HE, UwU RGB | USB, nothing else needed | Made from documentation |
+| **Ducky** One RGB, One 2 RGB, Shine 7; **Anne Pro 2** | USB, nothing else needed | Made from documentation |
+| **Skyloong** GK104 Pro; **Valkyrie** VK99, VK99 Pro | USB; pick it yourself in Settings, since other keyboards use the same USB number | Made from documentation |
+| Other keyboards that [OpenRGB](https://openrgb.org) lists | OpenRGB, open and with its SDK server started | Made from documentation |
+| Any keyboard over 2.4 GHz or Bluetooth | | Not supported |
+
+The exact models are in [Keyboards.txt](src/PrismKeys/Keyboards.txt); those of Logitech are in [LogitechUsb.cs](src/PrismKeys/LogitechUsb.cs). None of them needs the maker's program. If Razer Synapse, SteelSeries GG or Logitech G HUB is open, PrismKeys goes through it instead, so that the two do not fight.
+
+**Akko, Epomaker, Attack Shark and Keychron** do not work with their original firmware, and neither does the Skyloong GK68HE Pro. The only known commands for their lights write every change to the keyboard's own memory, which an animation would wear out within hours. PrismKeys leaves these out on purpose, through OpenRGB too. They do work if they have Vial firmware or Windows Dynamic Lighting.
 
 "Made from documentation" means it was checked only against simulated keyboards that follow the maker's or the project's description. If yours does not work, or its keys are in the wrong place, please [open an issue](https://github.com/MaxSirbu/prismkeys/issues) with its exact name.
 
@@ -46,7 +56,7 @@ PrismKeys finds the keyboard by itself, draws it with its own keys and fits ever
 You need Windows 10 or 11 (64-bit).
 
 1. Download `PrismKeys.exe` from the [latest release](https://github.com/MaxSirbu/prismkeys/releases/latest). There is nothing to install. The file is not signed, so Windows may show a warning the first time you open it.
-2. Connect the keyboard with its cable. If the table above names a program for it, open that program.
+2. Connect the keyboard with its cable. If the table above names a program, open or close it as it says.
 3. For an Aula, close the Aula software completely, including its icon next to the clock.
 4. Open PrismKeys, choose an effect and press **Start on keyboard**.
 
@@ -59,7 +69,7 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 - **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere. Today's map counts how often each key was pressed, not in what order, and forgets it at midnight or when the app closes.
 - **And the sound.** The music effects listen to what goes to your speakers, never to the microphone, and only while they are playing. The sound is turned into levels and dropped at once.
 - **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
-- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. OpenRGB and the makers' programs are reached only on this computer. Nothing else leaves it, and nothing at all while another effect plays.
+- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. There is no telemetry, no account and no background service. OpenRGB and the makers' programs are reached only on this computer, if you have them open. Nothing else leaves it, and nothing at all while another effect plays.
 - Animations and settings are in `Documents\PrismKeys`.
 
 ## For developers
@@ -74,7 +84,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 |---|---|
 | `src/PrismKeys/KeyboardLinks.cs` | Finding keyboards, their shape, and which key each light belongs to |
 | `src/PrismKeys/AulaLink.cs`, `AulaModels.cs` | The Aula F75 and its relatives |
-| `src/PrismKeys/LampArrayLink.cs`, `VialLink.cs`, `OpenRgbLink.cs`, `MakerLinks.cs` | Dynamic Lighting, Vial, OpenRGB, and Razer, SteelSeries and Logitech |
+| `src/PrismKeys/LampArrayLink.cs`, `VialLink.cs`, `OpenRgbLink.cs`, `MakerLinks.cs` | Dynamic Lighting, Vial, OpenRGB, and the programs of Razer, SteelSeries and Logitech |
+| `src/PrismKeys/UsbLink.cs`, `UsbDrivers.cs`, `LogitechUsb.cs` | The keyboards of the big makers, straight over USB |
+| `src/PrismKeys/Keyboards.txt`, `tools/keyboards.py` | Their models and lights, and the script that makes that file from OpenRGB's source |
 | `src/PrismKeys/Hid.cs` | The only code that opens USB devices |
 | `src/PrismKeys/Keys.cs`, `KeyLayout.cs`, `KeyShapes.cs` | The keys, and where they are on every size of keyboard |
 | `src/PrismKeys/Effects.cs`, `MoreEffects.cs` | Effects that play by themselves |
@@ -102,7 +114,7 @@ dotnet run -c Release -- <output folder>
 
 ## Credits
 
-The format of the live color packets comes from [OpenRGB](https://openrgb.org), whose Sinowealth driver documents this family of keyboards. OpenRGB is also the source of the key maps of the F75's relatives. The key positions in `tests/boards.txt` come from [QMK](https://qmk.fm).
+The format of the live color packets comes from [OpenRGB](https://openrgb.org), whose Sinowealth driver documents this family of keyboards. OpenRGB is also the source of the key maps of the F75's relatives, and of the commands and key maps of every keyboard driven straight over USB. The key positions in `tests/boards.txt` come from [QMK](https://qmk.fm).
 
 PrismKeys is an independent project. It is not affiliated with or endorsed by Aula or any other maker named here.
 
