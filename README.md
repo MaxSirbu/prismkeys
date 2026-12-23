@@ -31,6 +31,8 @@ The exact models are in [Keyboards.txt](src/PrismKeys/Keyboards.txt); those of L
 
 PrismKeys finds the keyboard by itself, draws it with its own keys and fits every effect to it, from a number pad to a full-size board, ANSI or ISO. In **Settings** you can pick another keyboard, or correct its shape.
 
+![The same effects on a full-size keyboard](docs/full-size.png)
+
 ## Features
 
 - **47 effects.** 28 play by themselves, such as Christmas wave, Snowfall, an Eclipse, a Fireplace, the Weather in your city, a Clock on the number row and a Snake game that plays itself. 19 react to the keys you press, such as Lightning, Water, Soap bubbles, a Word trail and an Explosive Enter.
