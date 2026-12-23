@@ -135,7 +135,7 @@ public partial class MainWindow : Window
     {
         if (finished || player.Connected != c) return;
         if (c.Found.Via == OpenRgbLink.Name && c.Found.Key != lastKeyboard)
-            Notify(Lang.T("This keyboard plays through OpenRGB. Please read the note about it in Settings.", "Tastatura asta merge prin OpenRGB. Citește nota despre ea din Setări."));
+            Notify(Lang.T("OpenRGB: see Settings", "OpenRGB: vezi Setări"));
         (foundLayout, foundLeds, lastKeyboard) = (c.Link.Layout, c.Link.Leds, c.Found.Key);
         settings.LastKeyboard = Settings.SavedKeyboard.Of(c.Found.Key, foundLayout);
         if (!foundKeyboards.Exists(k => k.Key == c.Found.Key)) foundKeyboards.Add(c.Found);
