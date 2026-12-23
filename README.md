@@ -70,7 +70,7 @@ The animation plays while PrismKeys is running. When it stops, the keyboard goes
 - **Key presses stay private.** Reactive effects look at which keys are down only while such an effect is playing. Nothing is saved or sent anywhere. Today's map counts how often each key was pressed, not in what order, and forgets it at midnight or when the app closes.
 - **And the sound.** The music effects listen to what goes to your speakers, never to the microphone, and only while they are playing. The sound is turned into levels and dropped at once.
 - **So does your screen.** Screen colors reads a small version of the main screen only while it is playing, keeps just the average color of each key, and never saves or sends the picture.
-- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. There is no telemetry, no account and no background service. OpenRGB and the makers' programs are reached only on this computer, if you have them open. Nothing else leaves it, and nothing at all while another effect plays.
+- **The weather is the only thing that goes online.** Weather sends the coordinates of the city you typed to [Open-Meteo](https://open-meteo.com) every 15 minutes, and only while it is playing. Finding the city sends just the name you typed. OpenRGB and the makers' programs are reached only on this computer, if you have them open. Nothing else leaves it, and nothing at all while another effect plays.
 - Animations and settings are in `Documents\PrismKeys`.
 
 ## For developers
