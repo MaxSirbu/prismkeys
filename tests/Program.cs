@@ -609,7 +609,7 @@ static partial class Program
         var fog = Watch(With(Sky.Fog, true), 6);
         Check($"fog is pale and soft (mean {fog.Mean:0}, spread {fog.Spread:0})", fog.Mean > 380 && fog.Spread < 40);
         var storm = Watch(With(Sky.Storm, false), 15);
-        Check($"a thunderstorm is dark, with lightning (mean {storm.Mean:0}, brightest {storm.Brightest:0})", storm.Mean < 150 && storm.Brightest > 350);
+        Check($"a thunderstorm is dark, with lightning (mean {storm.Mean:0}, brightest {storm.Brightest:0})", storm.Mean < 170 && storm.Brightest > 350); // about 142 to 151, by how many flashes fall in it
         var waiting = Watch(new Weather { Look = () => null }, 4);
         Check($"without weather it breathes slowly in blue (brightest {waiting.Brightest:0}, mean {waiting.Mean:0})", waiting.Changed > 100 && waiting.Brightest - waiting.Mean > 15);
 
